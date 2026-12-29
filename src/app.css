@@ -1,0 +1,84 @@
+.paper-title {
+  font-size: 17px;
+  line-height: 1.55;
+  text-align: left;
+  font-weight: 650;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.paper-title:hover {
+  color: var(--accent);
+}
+.bookline {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.reading {
+  padding: 17px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--bg);
+}
+.radar-cover {
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--paper));
+  padding: 22px;
+  border-radius: 16px;
+}
+.radar-cover .search {
+  padding: 4px 14px;
+}
+.papers .item {
+  padding: 17px;
+}
+.radar-cover .search:focus-within {
+  box-shadow: 0 0 0 3px var(--line);
+}
+.draft-editor {
+  min-height: 360px;
+}
+.hit {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+.hit:first-child {
+  border: 0;
+}
+.paper-metric {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.paper-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.paper-cloud button {
+  padding: 5px 9px;
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 13px;
+  border-radius: 7px;
+}
+.search-label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 620;
+}
+.search-label svg {
+  color: var(--accent);
+}
+@media (max-width: 500px) {
+  .radar-cover {
+    padding: 15px;
+  }
+  .radar-cover .btn.primary {
+    flex: 1 1 100%;
+  }
+  .paper-title {
+    font-size: 15px;
+  }
+}

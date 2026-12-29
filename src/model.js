@@ -1,0 +1,284 @@
+import { uid, safeURL } from './data.js'
+export const empty = { papers: [], draft: '', queries: [] }
+export const validate = (d) =>
+  d &&
+  Array.isArray(d.papers) &&
+  d.papers.every(
+    (p) =>
+      p &&
+      ['title', 'id', 'abstract', 'authors', 'venue', 'doi', 'note', 'status', 'year', 'url'].every(
+        (k) => typeof p[k] === 'string',
+      ) &&
+      Array.isArray(p.tags) &&
+      p.tags.every((t) => typeof t === 'string'),
+  ) &&
+  typeof d.draft === 'string' &&
+  Array.isArray(d.queries) &&
+  d.queries.every((s) => typeof s === 'string')
+export const statuses = ['未読', '読む予定', '既読', '引用候補']
+export function cleanDOI(s = '') {
+  return s
+    .trim()
+    .replace(/^(https?:\/\/(dx\.)?doi.org\/|doi:\s*)/i, '')
+    .toLowerCase()
+}
+export function paper(row) {
+  const str = (x) => String(x ?? '').trim()
+  const out = Object.fromEntries(
+    ['title', 'abstract', 'authors', 'year', 'venue', 'doi', 'note', 'url'].map((k) => [k, str(row[k])]),
+  )
+  out.doi = cleanDOI(out.doi)
+  out.tags = [
+    ...new Set(
+      (Array.isArray(row.tags) ? row.tags.join(',') : str(row.tags))
+        .split(/[,、;；\n]/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ]
+  return {
+    ...out,
+    id: row.id || uid(),
+    status: statuses.includes(row.status) ? row.status : '未読',
+    added: row.added || Date.now(),
+  }
+}
+export const demo = {
+  papers: [
+    [
+      '再提出履歴から見る初学者のデバッグ戦略',
+      'プログラミング教育におけるフィードバックとコード修正の関係を、初回から最終提出まで比較した。',
+      '教育,再提出,フィードバック',
+      '引用候補',
+    ],
+    [
+      '説明の粒度はコードの修正にどう影響するか',
+      '初学者のデバッグで短い指摘と説明付きのフィードバックを比較する。',
+      '教育,デバッグ',
+      '未読',
+    ],
+    [
+      '画像を使ったプログラムの動作説明',
+      '手描きのスケッチを使って学習者がプログラムの動きを説明する手法。',
+      'スケッチ,教育',
+      '未読',
+    ],
+    [
+      'ペンの重心位置となぞり操作の精度',
+      'スタイラスで曲線をなぞる課題の速度とエラーを測定。',
+      'ペン,手書き',
+      '読む予定',
+    ],
+    [
+      '手描き軌跡から動く図形を作る',
+      'プログラミング初学者が描いた線と実行画面の対応付けを支援する。',
+      'スケッチ,プログラミング',
+      '既読',
+    ],
+  ].map(([title, abstract, tags, status], i) =>
+    paper({
+      title,
+      abstract,
+      tags,
+      status,
+      venue: 'デモ研究会',
+      authors: '架空の文献 ' + (i + 1),
+      year: 2026 - (i % 3),
+      id: String(i),
+    }),
+  ),
+  draft:
+    '1. 背景\n初学者のプログラミング教育では、フィードバックが課題の理解に重要である。\n\n2. 関連研究\n提出後のデバッグやコード修正を対象とした研究では、説明の粒度も検討されている。\n\n3. 本研究の目的\n本研究では、再提出の履歴から学習者のコード修正の過程を分析する。',
+  queries: ['programming feedback', 'pen steering', 'sketch programming'],
+}
+const normalized = (t) => t.normalize('NFKC').toLowerCase()
+export const same = (a, b) =>
+  !!(a.doi && b.doi && a.doi === b.doi) ||
+  normalized(a.title).replace(/[\s\p{P}]/gu, '') === normalized(b.title).replace(/[\s\p{P}]/gu, '')
+function strip(txt = '') {
+  return txt
+    .replace(/<[^>]{0,400}>/g, ' ')
+    .replaceAll('&amp;', '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+export function fromCrossref(x) {
+  return paper({
+    title: strip(x.title?.[0]),
+    authors: x.author?.map((a) => [a.given, a.family || a.name].filter(Boolean).join(' ')).join(', '),
+    venue: x['container-title']?.[0] || x.publisher,
+    year: x.published?.['date-parts']?.[0]?.[0],
+    doi: x.DOI,
+    url: safeURL(x.URL),
+    abstract: strip(x.abstract),
+  })
+}
+export async function searchWorks(query, params = {}) {
+  const q = query.trim()
+  const doi = cleanDOI(q)
+  if (!q) throw Error('キーワードを入力してください。')
+  const direct = /^10\.\d{4,9}\/\S+$/i.test(doi)
+  const url = new URL('https://api.crossref.org/works' + (direct ? '/' + encodeURIComponent(doi) : ''))
+  if (!direct) {
+    url.searchParams.set('query.bibliographic', q)
+    url.searchParams.set('rows', '20')
+    const filters = []
+    if (params.since) filters.push('from-pub-date:' + Number(params.since) + '-01-01')
+    if (params.acm) filters.push('prefix:10.1145')
+    if (filters.length) url.searchParams.set('filter', filters.join(','))
+    if (params.newest) url.searchParams.set('sort', 'published')
+  }
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(18000),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  })
+  if (!response.ok)
+    throw Error(
+      response.status === 404
+        ? 'このDOIはCrossrefに見つかりません。'
+        : '検索が混み合っています。時間をおくか、BibTeXをご利用ください。',
+    )
+  const { message } = await response.json()
+  return (direct ? [message] : message.items).map(fromCrossref).filter((x) => x.title)
+}
+export function parseImport(input) {
+  const txt = input.trim().replace(/\r/g, '')
+  if (/^TY  -/m.test(txt))
+    return txt
+      .split(/^ER  -.*$/m)
+      .map((chunk) => {
+        const fields = {}
+        for (const line of chunk.split('\n')) {
+          const m = line.match(/^([A-Z\d]{2})  - (.*)/)
+          if (m) (fields[m[1]] ??= []).push(m[2])
+        }
+        return paper({
+          title: (fields.TI || fields.T1)?.[0],
+          authors: fields.AU?.join(', '),
+          doi: fields.DO?.[0],
+          url: fields.UR?.[0],
+          year: (fields.PY || fields.Y1)?.[0]?.slice(0, 4),
+          abstract: fields.AB?.join(' '),
+          venue: (fields.JO || fields.T2)?.[0],
+          tags: fields.KW,
+        })
+      })
+      .filter((x) => x.title)
+  const entries = []
+  const start = /@\w+\s*[{(]\s*[^,\s]+,/g
+  let m
+  while ((m = start.exec(txt))) {
+    const fields = {}
+    let i = start.lastIndex
+    while (i < txt.length) {
+      const name = /[\s,]*(\w+)\s*=\s*/y
+      name.lastIndex = i
+      const nm = name.exec(txt)
+      if (!nm) break
+      i = name.lastIndex
+      const q = txt[i],
+        quoted = q === '"',
+        braces = q === '{'
+      if (quoted || braces) i++
+      const begin = i
+      let depth = 1
+      for (; i < txt.length; i++) {
+        if (txt[i] === '\\') {
+          i++
+          continue
+        }
+        if (braces && txt[i] === '{') depth++
+        if (
+          (braces && txt[i] === '}' && --depth === 0) ||
+          (quoted && txt[i] === '"') ||
+          (!quoted && !braces && /[,})]/.test(txt[i]))
+        )
+          break
+      }
+      fields[nm[1].toLowerCase()] = txt
+        .slice(begin, i)
+        .replace(/[{}]/g, '')
+        .replace(/\\([&%_#])/g, '$1')
+      if (braces || quoted) i++
+    }
+    if (fields.title)
+      entries.push(
+        paper({
+          ...fields,
+          authors: fields.author?.split(' and ').join(' / '),
+          venue: fields.booktitle || fields.journal || fields.publisher,
+          tags: fields.keywords,
+        }),
+      )
+    start.lastIndex = Math.max(start.lastIndex, i)
+  }
+  return entries
+}
+export function bib(rows) {
+  return rows
+    .map((p, i) => {
+      const raw = {
+        title: p.title,
+        author: p.authors.replaceAll(' / ', ' and '),
+        year: p.year,
+        howpublished: p.venue,
+        doi: p.doi,
+        url: p.url,
+        abstract: p.abstract,
+        keywords: p.tags.join(', '),
+      }
+      const fields = Object.entries(raw)
+        .filter(([, v]) => v)
+        .map(([k, v]) => '  ' + k + ' = {' + v.replace(/[{}]/g, '').replace(/([&%#])/g, '\\$1') + '}')
+        .join(',\n')
+      return '@misc{ref' + (i + 1) + ',\n' + fields + '\n}'
+    })
+    .join('\n\n')
+}
+const stop = new Set(
+  'the and for with this that are not was using from their study our these into used results how between were paper based have related work introduction user'.split(
+    ' ',
+  ),
+)
+function tokens(t) {
+  const tokens = normalized(t).match(/[a-z][a-z0-9-]{2,}|[\p{Script=Han}]{2,}|[ァ-ヶー]{3,}/gu) || []
+  const words = new Set()
+  for (const term of tokens)
+    if (!stop.has(term)) {
+      words.add(term)
+      if (term.length >= 4 && /[\p{Script=Han}]/u.test(term)) {
+        for (let j = 0; j < term.length - 1; j++) words.add(term.slice(j, j + 2))
+      }
+    }
+  return words
+}
+export function compare(draft, papers) {
+  const segments = draft
+    .split(/\n{2,}/)
+    .flatMap((x) => x.match(/[\s\S]{1,1000}/g) || [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 200)
+  const list = segments.map((p, i) => ({ index: i, text: p, terms: tokens(p) }))
+  const dict = Object.create(null)
+  for (const x of list) for (const term of x.terms) (dict[term] ??= []).push(x.index)
+  return papers
+    .map((paper) => {
+      const words = tokens([paper.title, paper.abstract, ...paper.tags].join(' '))
+      const hits = new Map()
+      for (const t of words)
+        for (const idx of dict[t] || []) {
+          if (!hits.has(idx)) hits.set(idx, [])
+          hits.get(idx).push(t)
+        }
+      const pairs = Array.from(hits, ([i, arr]) => {
+        const overlap = arr
+          .sort((a, b) => b.length - a.length)
+          .filter((x, k, a) => !a.slice(0, k).some((y) => y.includes(x)))
+        return { text: list[i].text, index: i, overlap, score: overlap.length }
+      }).sort((a, b) => b.score - a.score)
+      return { paper, match: pairs[0], pairs }
+    })
+    .sort((a, b) => (b.match?.score || 0) - (a.match?.score || 0))
+}
