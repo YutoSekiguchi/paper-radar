@@ -14,7 +14,17 @@ export const validate = (d) =>
   ) &&
   typeof d.draft === 'string' &&
   Array.isArray(d.queries) &&
-  d.queries.every((s) => typeof s === 'string')
+  d.queries.every((s) => typeof s === 'string') &&
+  (d.filters === undefined ||
+    (Array.isArray(d.filters) &&
+      d.filters.every(
+        (f) =>
+          f &&
+          typeof f.word === 'string' &&
+          typeof f.acm === 'boolean' &&
+          typeof f.recent === 'boolean' &&
+          (!f.since || /^\d{4}$/.test(f.since)),
+      )))
 export const statuses = ['未読', '読む予定', '既読', '引用候補']
 export function cleanDOI(s = '') {
   return s
@@ -105,7 +115,7 @@ function strip(txt = '') {
 export function fromCrossref(x) {
   return paper({
     title: strip(x.title?.[0]),
-    authors: x.author?.map((a) => [a.given, a.family || a.name].filter(Boolean).join(' ')).join(', '),
+    authors: x.author?.map((a) => [a.given, a.family || a.name].filter(Boolean).join(' ')).join(' / '),
     venue: x['container-title']?.[0] || x.publisher,
     year: x.published?.['date-parts']?.[0]?.[0],
     doi: x.DOI,
@@ -155,7 +165,7 @@ export function parseImport(input) {
         }
         return paper({
           title: (fields.TI || fields.T1)?.[0],
-          authors: fields.AU?.join(', '),
+          authors: fields.AU?.join(' / '),
           doi: fields.DO?.[0],
           url: fields.UR?.[0],
           year: (fields.PY || fields.Y1)?.[0]?.slice(0, 4),
@@ -207,7 +217,7 @@ export function parseImport(input) {
         paper({
           ...fields,
           authors: fields.author?.split(' and ').join(' / '),
-          venue: fields.booktitle || fields.journal || fields.publisher,
+          venue: fields.booktitle || fields.journal || fields.howpublished || fields.publisher,
           tags: fields.keywords,
         }),
       )
@@ -241,7 +251,34 @@ const stop = new Set(
     ' ',
   ),
 )
-function tokens(t) {
+export const glossary = [
+  ['再提出', 'resubmission'],
+  ['初学者', 'novice'],
+  ['初学者', 'beginner'],
+  ['プログラミング', 'programming'],
+  ['プログラミング教育', 'programming education'],
+  ['フィードバック', 'feedback'],
+  ['ピアレビュー', 'peer review'],
+  ['自動採点', 'automated grading'],
+  ['デバッグ', 'debugging'],
+  ['コード修正', 'code revision'],
+  ['コード生成', 'code generation'],
+  ['手書き', 'handwriting'],
+  ['手描き', 'sketch'],
+  ['スケッチ', 'sketch'],
+  ['筆圧', 'pen pressure'],
+  ['スタイラス', 'stylus'],
+  ['重心', 'center of mass'],
+  ['ステアリング', 'steering'],
+  ['なぞり', 'tracing'],
+  ['ポインティング', 'pointing'],
+  ['運動時間', 'movement time'],
+  ['移動時間', 'movement time'],
+  ['エラー率', 'error rate'],
+  ['大規模言語モデル', 'large language model'],
+  ['生成AI', 'generative ai'],
+]
+function tokens(t, bilingual = false) {
   const tokens = normalized(t).match(/[a-z][a-z0-9-]{2,}|[\p{Script=Han}]{2,}|[ァ-ヶー]{3,}/gu) || []
   const words = new Set()
   for (const term of tokens)
@@ -251,21 +288,27 @@ function tokens(t) {
         for (let j = 0; j < term.length - 1; j++) words.add(term.slice(j, j + 2))
       }
     }
+  if (bilingual) {
+    const clean = normalized(t)
+    for (const [jp, en] of glossary)
+      if (clean.includes(normalized(jp)) || new RegExp('\\b' + en + 's?\\b', 'i').test(clean))
+        words.add(jp + ' / ' + en)
+  }
   return words
 }
-export function compare(draft, papers) {
+export function compare(draft, papers, bilingual = false) {
   const segments = draft
     .split(/\n{2,}/)
     .flatMap((x) => x.match(/[\s\S]{1,1000}/g) || [])
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 200)
-  const list = segments.map((p, i) => ({ index: i, text: p, terms: tokens(p) }))
+  const list = segments.map((p, i) => ({ index: i, text: p, terms: tokens(p, bilingual) }))
   const dict = Object.create(null)
   for (const x of list) for (const term of x.terms) (dict[term] ??= []).push(x.index)
   return papers
     .map((paper) => {
-      const words = tokens([paper.title, paper.abstract, ...paper.tags].join(' '))
+      const words = tokens([paper.title, paper.abstract, ...paper.tags].join(' '), bilingual)
       const hits = new Map()
       for (const t of words)
         for (const idx of dict[t] || []) {
@@ -276,9 +319,32 @@ export function compare(draft, papers) {
         const overlap = arr
           .sort((a, b) => b.length - a.length)
           .filter((x, k, a) => !a.slice(0, k).some((y) => y.includes(x)))
-        return { text: list[i].text, index: i, overlap, score: overlap.length }
+        const used = overlap.filter(
+          (t) =>
+            !t.includes(' / ') || !overlap.some((w) => !w.includes(' / ') && t.split(' / ').includes(w)),
+        )
+        return { text: list[i].text, index: i, overlap: used, score: used.length }
       }).sort((a, b) => b.score - a.score)
       return { paper, match: pairs[0], pairs }
     })
     .sort((a, b) => (b.match?.score || 0) - (a.match?.score || 0))
+}
+
+export function report(ranking) {
+  return [
+    '# 関連文献の検討メモ',
+    '共通語を手がかりにした候補です。引用する前に原典を確認してください。',
+    ...ranking
+      .filter((r) => r.match)
+      .map(({ paper: p, match: m }) =>
+        [
+          '## ' + p.title,
+          [p.authors, p.year, p.venue].filter(Boolean).join(' ・ '),
+          p.doi ? 'https://doi.org/' + p.doi : p.url,
+          '原稿の区間 ' + (m.index + 1) + '\n> ' + m.text.replaceAll('\n', '\n> '),
+          '共通語　' + m.overlap.join('、'),
+          '差分メモ　' + (p.note || '未記入'),
+        ].join('\n\n'),
+      ),
+  ].join('\n\n')
 }

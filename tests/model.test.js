@@ -27,7 +27,8 @@ test('BibTeX supports braces, quotes and Unicode', () => {
 })
 test('RIS and deduplication', () => {
   const r = parseImport('TY  - JOUR\nTI  - Some Title\nAU  - Maria\nAU  - Mick\nER  - ')
-  assert.equal(r[0].authors, 'Maria, Mick')
+  assert.equal(r[0].authors, 'Maria / Mick')
+  assert.ok(bib(r).includes('Maria and Mick'))
   assert.ok(same(r[0], { title: 'some-title' }))
 })
 test('scoring and order', () => {
@@ -38,4 +39,18 @@ test('scoring and order', () => {
 test('DOI lookup mapping', () => {
   assert.equal(cleanDOI('https://doi.org/10.1145/AB'), '10.1145/ab')
   assert.equal(fromCrossref({ title: ['A'], abstract: '<jats:p>x</jats:p>' }).abstract, 'x')
+})
+
+import { report, paper } from '../src/model.js'
+test('curated cross-language matching is optional', () => {
+  const p = paper({
+    title: 'Code revision after feedback by novice programmers',
+    venue: 'Example Journal',
+  })
+  const draft = '初学者がフィードバックを受けた後のコード修正'
+  assert.equal(compare(draft, [p])[0].match, undefined)
+  const r = compare(draft, [p], true)
+  assert.ok(r[0].match.score >= 2)
+  assert.ok(report(r).includes('Code revision'))
+  assert.equal(parseImport(bib([p]))[0].venue, p.venue)
 })

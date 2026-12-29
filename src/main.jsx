@@ -1,3 +1,4 @@
+import { useFinder } from './ui'
 import { useState as S, useEffect as E, useMemo as M, useRef as R } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -87,11 +88,12 @@ const guide = [
   ['残す', '文献を保存して、読む予定や引用候補として整理します。BibTeX・RISにも対応しています。'],
   [
     '比べる',
-    '原稿を貼り付けるかファイルを開くと共通語の多い段落と文献が並びます。日本語・英語を翻訳せず同じ語で比較します。',
+    '原稿を貼り付けるかファイルを開くと共通語の多い段落と文献が並びます。日英の対応語を使う場合は用語リストを確認してください。',
   ],
   ['検討する', 'タグを手がかりにテーマを掛け合わせて、次の文献検索につなげます。'],
 ]
 const privacy = '検索時のみ入力した検索語・条件をCrossrefへ送ります。保存した原稿は検索に送信しません。'
+import { report, glossary } from './model'
 function App() {
   const { data: d, page, go, set, notify, fail } = useApp(),
     [q, Q] = S(''),
@@ -108,7 +110,18 @@ function App() {
     [focus, P] = S(''),
     [tags, G] = S([]),
     [draft, D] = S(d.draft),
-    [pending, Z] = S(false)
+    [pending, Z] = S(false),
+    [unseen, Only] = S(false),
+    [bil, Bil] = S(true)
+  const condition = (word) => d.filters?.find((row) => row.word === word)
+  const loadQuery = (word) => {
+    const f = condition(word)
+    Q(word)
+    C(!!f?.acm)
+    Y(f?.since || '')
+    N(!!f?.recent)
+  }
+  const fresh = list?.items.filter((p) => !d.papers.some((x) => same(x, p))) || []
   E(() => {
     D(d.draft)
   }, [d.draft])
@@ -123,12 +136,13 @@ function App() {
         .includes(needle.trim().toLowerCase()),
   )
   const ranking = M(
-    () => (page === 'compare' ? compare(d.draft, library) : []),
-    [page, d.draft, library],
+    () => (page === 'compare' ? compare(d.draft, library, bil) : []),
+    [page, d.draft, library, bil],
   )
   async function search(e) {
     e.preventDefault()
     if (!q.trim() || busy) return
+    Only(false)
     B(true)
     err('')
     L(null)
@@ -253,6 +267,22 @@ function App() {
     go('papers')
   }
   const liveTags = tags.filter((t) => tagset.includes(t))
+  useFinder(() => [
+    ...library.map((r) => ({
+      label: r.title,
+      type: '文献',
+      text: [r.authors, r.venue, r.doi, ...r.tags, r.note].join(' '),
+      action: () => A(r),
+    })),
+    ...d.queries.map((t) => ({
+      label: t,
+      type: '検索語',
+      action: () => {
+        loadQuery(t)
+        go('find')
+      },
+    })),
+  ])
   return (
     <>
       {page === 'find' && (
@@ -286,13 +316,21 @@ function App() {
                 </Btn>
                 <Btn
                   icon={Star}
-                  disabled={!q.trim() || d.queries.includes(q.trim())}
+                  disabled={!q.trim()}
                   onClick={() => {
-                    set({ ...d, queries: [q.trim(), ...d.queries] })
-                    notify('検索語を保存しました')
+                    const word = q.trim()
+                    set({
+                      ...d,
+                      queries: [word, ...d.queries.filter((v) => v !== word)],
+                      filters: [
+                        { word, since, acm, recent },
+                        ...(d.filters || []).filter((v) => v.word !== word),
+                      ],
+                    })
+                    notify('検索語・出版年・条件を保存しました')
                   }}
                 >
-                  検索語を保存
+                  {d.queries.includes(q.trim()) ? '条件を更新' : '検索条件を保存'}
                 </Btn>
               </div>
               <div className="between">
@@ -332,6 +370,17 @@ function App() {
                   )
                 }
               >
+                {list?.items.length > 0 && (
+                  <div className="between" style={{ marginBottom: 16 }}>
+                    <label className="check">
+                      <input type="checkbox" checked={unseen} onChange={(e) => Only(e.target.checked)} />
+                      未保存のみ（{fresh.length} / {list.items.length}）
+                    </label>
+                    <Btn variant="small" onClick={() => I(fresh)} disabled={!fresh.length}>
+                      未保存分をまとめて確認
+                    </Btn>
+                  </div>
+                )}
                 {error && (
                   <p role="alert" className="notice red">
                     {error}
@@ -352,7 +401,12 @@ function App() {
                   />
                 ) : (
                   <div className="list papers">
-                    {(list?.items || library.slice(0, 3)).map((p) => row(p, !!list))}
+                    {(list ? (unseen ? fresh : list.items) : library.slice(0, 3)).map((p) =>
+                      row(p, !!list),
+                    )}
+                    {list && unseen && !fresh.length && (
+                      <p className="muted">検索結果はすべて保存済みです。</p>
+                    )}
                   </div>
                 )}
               </Section>
@@ -365,18 +419,35 @@ function App() {
                           <button
                             className="link grow wrap"
                             onClick={() => {
-                              Q(x)
+                              loadQuery(x)
                               document.getElementById('terms').focus()
                             }}
                           >
                             <Search size={14} />
-                            {x}
+                            <span>
+                              {x}
+                              {condition(x) && (
+                                <small style={{ display: 'block', textAlign: 'left' }}>
+                                  {[
+                                    condition(x).acm ? 'ACM' : '全出版元',
+                                    condition(x).since ? condition(x).since + '年以降' : '全年',
+                                    condition(x).recent ? '新しい順' : '関連度順',
+                                  ].join(' ・ ')}
+                                </small>
+                              )}
+                            </span>
                           </button>
                           <Btn
                             icon={X}
                             variant="ghost icon"
                             aria-label={x + 'を削除'}
-                            onClick={() => set({ ...d, queries: d.queries.filter((y) => y !== x) })}
+                            onClick={() =>
+                              set({
+                                ...d,
+                                queries: d.queries.filter((y) => y !== x),
+                                filters: (d.filters || []).filter((v) => v.word !== x),
+                              })
+                            }
                           />
                         </div>
                       ))}
@@ -456,6 +527,13 @@ function App() {
       {page === 'compare' && (
         <>
           <Heading title="原稿と照合" note="抄録・タイトル・タグと段落で一致した語を表示します。">
+            <Btn
+              icon={Download}
+              disabled={!ranking.some((r) => r.match)}
+              onClick={() => download('related-works.md', report(ranking))}
+            >
+              照合メモを保存
+            </Btn>
             {pending ? (
               '読み込んでいます…'
             ) : (
@@ -480,8 +558,17 @@ function App() {
           </Heading>
           <div className="split">
             <Section className="stack sticky" title="原稿のテキスト">
+              <label className="check">
+                <input type="checkbox" checked={bil} onChange={(e) => Bil(e.target.checked)} />
+                日英の研究用語を対応付ける
+              </label>
+              <details>
+                <summary>用語リスト（{glossary.length}組）</summary>
+                <p className="muted">{glossary.map((t) => t.join(' / ')).join('、')}</p>
+              </details>
               <textarea
                 className="draft-editor"
+                spellCheck={false}
                 aria-label="原稿"
                 placeholder="空行で段落を区切って貼り付けてください"
                 value={draft}
