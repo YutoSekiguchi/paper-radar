@@ -9,6 +9,7 @@ export const validate = (d) =>
       ['title', 'id', 'abstract', 'authors', 'venue', 'doi', 'note', 'status', 'year', 'url'].every(
         (k) => typeof p[k] === 'string',
       ) &&
+      (p.citekey === undefined || typeof p.citekey === 'string') &&
       Array.isArray(p.tags) &&
       p.tags.every((t) => typeof t === 'string'),
   ) &&
@@ -49,6 +50,7 @@ export function paper(row) {
   return {
     ...out,
     id: row.id || uid(),
+    citekey: validKey(row.citekey) ? row.citekey : '',
     status: statuses.includes(row.status) ? row.status : '未読',
     added: row.added || Date.now(),
   }
@@ -176,7 +178,7 @@ export function parseImport(input) {
       })
       .filter((x) => x.title)
   const entries = []
-  const start = /@\w+\s*[{(]\s*[^,\s]+,/g
+  const start = /@\w+\s*[{(]\s*([^,\s]+),/g
   let m
   while ((m = start.exec(txt))) {
     const fields = {}
@@ -216,6 +218,7 @@ export function parseImport(input) {
       entries.push(
         paper({
           ...fields,
+          citekey: m[1],
           authors: fields.author?.split(' and ').join(' / '),
           venue: fields.booktitle || fields.journal || fields.howpublished || fields.publisher,
           tags: fields.keywords,
@@ -225,9 +228,32 @@ export function parseImport(input) {
   }
   return entries
 }
+export function validKey(key) {
+  return typeof key === 'string' && /^[\p{L}\p{N}_.:/+-]{1,160}$/u.test(key)
+}
+export function citeKey(p) {
+  return validKey(p.citekey)
+    ? p.citekey
+    : 'ref' +
+        String(p.id)
+          .replace(/[^\w-]/g, '')
+          .slice(0, 10)
+}
+export function uniqueKey(p, keys) {
+  const base = citeKey(p)
+  let key = base,
+    n = 1
+  while (keys.has(key)) {
+    key = base.slice(0, 150) + '-' + ++n
+  }
+  keys.add(key)
+  return { ...p, citekey: key }
+}
 export function bib(rows) {
+  const keys = new Set()
+
   return rows
-    .map((p, i) => {
+    .map((p) => {
       const raw = {
         title: p.title,
         author: p.authors.replaceAll(' / ', ' and '),
@@ -242,7 +268,7 @@ export function bib(rows) {
         .filter(([, v]) => v)
         .map(([k, v]) => '  ' + k + ' = {' + v.replace(/[{}]/g, '').replace(/([&%#])/g, '\\$1') + '}')
         .join(',\n')
-      return '@misc{ref' + (i + 1) + ',\n' + fields + '\n}'
+      return '@misc{' + uniqueKey(p, keys).citekey + ',\n' + fields + '\n}'
     })
     .join('\n\n')
 }
@@ -339,6 +365,7 @@ export function report(ranking) {
       .map(({ paper: p, match: m }) =>
         [
           '## ' + p.title,
+          '引用キー　' + citeKey(p),
           [p.authors, p.year, p.venue].filter(Boolean).join(' ・ '),
           p.doi ? 'https://doi.org/' + p.doi : p.url,
           '原稿の区間 ' + (m.index + 1) + '\n> ' + m.text.replaceAll('\n', '\n> '),

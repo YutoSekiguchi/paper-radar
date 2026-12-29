@@ -54,3 +54,15 @@ test('curated cross-language matching is optional', () => {
   assert.ok(report(r).includes('Code revision'))
   assert.equal(parseImport(bib([p]))[0].venue, p.venue)
 })
+
+import { citeKey, uniqueKey, validKey } from '../src/model.js'
+test('citation keys survive filtering, editing and export', () => {
+  const [first, second] = parseImport('@article{is2026:note, title={X}}\n@misc{Y-2000, title={Y}}')
+  assert.equal(citeKey(first), 'is2026:note')
+  assert.equal(parseImport(bib([second, first]))[1].citekey, 'is2026:note')
+  assert.ok(bib([second]).startsWith('@misc{Y-2000,'))
+  assert.equal(uniqueKey(first, new Set(['is2026:note'])).citekey, 'is2026:note-2')
+  assert.ok(!validKey('a}b'))
+  const p = paper({ title: 'ABC' })
+  assert.equal(citeKey(paper({ ...p, title: 'Q' })), citeKey(p))
+})

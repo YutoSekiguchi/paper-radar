@@ -60,12 +60,16 @@ import {
   BookOpen,
   FileText,
   Star,
+  Copy,
 } from 'lucide-react'
 import {
   demo,
   empty,
   validate,
   compare,
+  citeKey,
+  uniqueKey,
+  validKey,
   bib,
   parseImport,
   same,
@@ -112,7 +116,10 @@ function App() {
     [draft, D] = S(d.draft),
     [pending, Z] = S(false),
     [unseen, Only] = S(false),
-    [bil, Bil] = S(true)
+    [bil, Bil] = S(true),
+    [byDraft, rankFirst] = S(false),
+    [maxBooks, moreBooks] = S(40),
+    [maxHits, moreHits] = S(25)
   const condition = (word) => d.filters?.find((row) => row.word === word)
   const loadQuery = (word) => {
     const f = condition(word)
@@ -125,12 +132,14 @@ function App() {
   E(() => {
     D(d.draft)
   }, [d.draft])
+  E(() => moreBooks(40), [state, needle])
+  E(() => moreHits(25), [bil, d.draft])
   const library = d.papers,
     tagset = Array.from(new Set(library.flatMap((p) => p.tags)))
   const visible = library.filter(
     (p) =>
       (!state || p.status === state) &&
-      [p.title, p.authors, p.year, p.doi, p.note, p.abstract, ...p.tags, p.venue]
+      [p.title, p.authors, p.year, p.doi, p.note, p.abstract, ...p.tags, p.venue, citeKey(p)]
         .join(' ')
         .toLowerCase()
         .includes(needle.trim().toLowerCase()),
@@ -139,6 +148,22 @@ function App() {
     () => (page === 'compare' ? compare(d.draft, library, bil) : []),
     [page, d.draft, library, bil],
   )
+  const remoteMatches = M(
+    () => (d.draft && list ? compare(d.draft, list.items, bil) : []),
+    [list, d.draft, bil],
+  )
+  const remoteOrder = byDraft && d.draft ? remoteMatches.map((x) => x.paper) : list?.items || []
+  const shownSearch = unseen ? remoteOrder.filter((p) => fresh.includes(p)) : remoteOrder
+  const hitCount = ranking.filter((x) => x.match).length
+  async function copyCitation(p) {
+    const text = '\\cite{' + citeKey(p) + '}'
+    try {
+      await navigator.clipboard.writeText(text)
+      notify('コピーしました　' + text)
+    } catch {
+      window.prompt('引用コマンドを選択してコピーしてください', text)
+    }
+  }
   async function search(e) {
     e.preventDefault()
     if (!q.trim() || busy) return
@@ -164,16 +189,21 @@ function App() {
   function add(rows) {
     const all = [...library],
       news = []
+    const keys = new Set(library.map(citeKey))
+    let changed = 0
     for (const p of rows) {
       if (!all.some((v) => same(v, p))) {
-        all.push(p)
-        news.push(p)
+        const item = uniqueKey(p, keys)
+        if (citeKey(p) !== citeKey(item)) changed++
+        all.push(item)
+        news.push(item)
       }
     }
     if (news.length) set({ ...d, papers: [...news, ...library] })
     notify(
       news.length +
         '件を追加' +
+        (changed ? ' ・ 重複キーを変更 ' + changed + '件' : '') +
         (rows.length > news.length ? ' ・ 重複 ' + (rows.length - news.length) + '件を除外' : ''),
     )
     I(null)
@@ -182,7 +212,13 @@ function App() {
     const x = form(fd)
     required(x.title)
     if (x.url && !safeURL(x.url)) throw Error('http または https のURLを入力してください。')
+    if (x.citekey && !validKey(x.citekey))
+      throw Error(
+        '引用キーには文字・数字・ハイフン・アンダースコア・ピリオドなどを指定できます。空白は使えません。',
+      )
     const p = paper({ ...edit, ...x })
+    if (library.some((r) => r.id !== p.id && citeKey(r) === citeKey(p)))
+      throw Error('引用キーが重複しています。別のキーを指定してください。')
     if (library.some((r) => r.id !== p.id && same(r, p)))
       throw Error('同じDOIまたはタイトルの文献が既にあります。')
     set({ ...d, papers: replaceBy(library, p) })
@@ -195,6 +231,7 @@ function App() {
   }
   function row(p, remote = false) {
     const saved = remote ? library.find((v) => same(v, p)) : p
+    const match = remote && remoteMatches.find((r) => r.paper.id === p.id)?.match
     return (
       <article key={p.id} className="stack compact">
         <div className="between">
@@ -209,6 +246,19 @@ function App() {
           <details>
             <summary>抄録</summary>
             <p>{p.abstract}</p>
+          </details>
+        )}
+        {match && (
+          <details className="matched-reading">
+            <summary>
+              原稿の区間 {match.index + 1} と共通　{match.overlap.slice(0, 3).join('、')}
+              {match.score > 3 ? ' ほか' + (match.score - 3) + '語' : ''}
+            </summary>
+            <p className="pre">{match.text}</p>
+            <small>
+              {p.abstract ? '題名・抄録' : '題名のみ'}
+              を照合しました。対象、方法、評価条件の違いを原文で確認してください。
+            </small>
           </details>
         )}
         {p.note && <p className="reading pre">{p.note}</p>}
@@ -232,6 +282,14 @@ function App() {
                   <option key={x}>{x}</option>
                 ))}
               </select>
+              <Btn
+                icon={Copy}
+                variant="ghost small"
+                title={citeKey(saved)}
+                onClick={() => copyCitation(saved)}
+              >
+                引用をコピー
+              </Btn>
               <Btn variant="ghost icon" aria-label="文献を編集" icon={Pencil} onClick={() => A(saved)} />
             </div>
           ) : (
@@ -381,6 +439,24 @@ function App() {
                     </Btn>
                   </div>
                 )}
+                {list?.items.length > 0 && d.draft && (
+                  <div className="notice stack compact" style={{ marginBottom: 14 }}>
+                    <div className="between">
+                      <b>原稿と共通語がある文献　{remoteMatches.filter((r) => r.match).length}件</b>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={byDraft}
+                          onChange={(e) => rankFirst(e.target.checked)}
+                        />
+                        共通語の多い順
+                      </label>
+                    </div>
+                    <small>
+                      保存した原稿と端末内で比較。語の重なりだけでは研究の新規性は判断できません。
+                    </small>
+                  </div>
+                )}
                 {error && (
                   <p role="alert" className="notice red">
                     {error}
@@ -401,9 +477,7 @@ function App() {
                   />
                 ) : (
                   <div className="list papers">
-                    {(list ? (unseen ? fresh : list.items) : library.slice(0, 3)).map((p) =>
-                      row(p, !!list),
-                    )}
+                    {(list ? shownSearch : library.slice(0, 3)).map((p) => row(p, !!list))}
                     {list && unseen && !fresh.length && (
                       <p className="muted">検索結果はすべて保存済みです。</p>
                     )}
@@ -502,7 +576,7 @@ function App() {
                 icon={Download}
                 onClick={() => download('library.bib', bib(visible))}
               >
-                表示中の{visible.length}件をBibTeX
+                対象の{visible.length}件をBibTeX
               </Btn>
             </div>
             {tagset.length > 0 && (
@@ -515,7 +589,14 @@ function App() {
               </div>
             )}
             {visible.length ? (
-              <div className="list">{visible.map((p) => row(p))}</div>
+              <>
+                <div className="list">{visible.slice(0, maxBooks).map((p) => row(p))}</div>
+                {visible.length > maxBooks && (
+                  <Btn onClick={() => moreBooks(maxBooks + 40)}>
+                    さらに表示（残り{visible.length - maxBooks}件）
+                  </Btn>
+                )}
+              </>
             ) : (
               <Blank title="文献がありません">
                 <Btn onClick={() => go('find')}>文献検索へ</Btn>
@@ -611,6 +692,7 @@ function App() {
                 ) : (
                   ranking
                     .filter((r) => r.match)
+                    .slice(0, maxHits)
                     .map(({ paper: p, match, pairs }) => (
                       <article key={p.id} className="hit stack compact">
                         <button className="paper-title" onClick={() => A(p)}>
@@ -648,6 +730,11 @@ function App() {
                         </div>
                       </article>
                     ))
+                )}
+                {hitCount > maxHits && (
+                  <Btn onClick={() => moreHits(maxHits + 25)}>
+                    さらに表示（残り{hitCount - maxHits}件）
+                  </Btn>
                 )}
               </div>
             </Section>
@@ -785,6 +872,9 @@ function App() {
               <input name="year" defaultValue={edit.year} />
             </Field>
           </div>
+          <Field label="引用キー" hint="BibTeXとLaTeXの引用コマンドに使います。">
+            <input name="citekey" maxLength="160" defaultValue={citeKey(edit)} />
+          </Field>
           <Field label="DOI">
             <input name="doi" defaultValue={edit.doi} />
           </Field>
@@ -806,7 +896,10 @@ function App() {
               </select>
             </Field>
           </div>
-          <Field label="自分の研究との違い・引用メモ">
+          <Field
+            label="自分の研究との違い・引用メモ"
+            hint="研究の問い、参加者、手法、評価指標のどこが異なるかを残すと便利です。"
+          >
             <textarea defaultValue={edit.note} name="note" />
           </Field>
         </Dialog>

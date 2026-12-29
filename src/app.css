@@ -82,3 +82,19 @@
     font-size: 15px;
   }
 }
+
+.matched-reading {
+  background: var(--tint);
+  padding: 11px 15px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.matched-reading p {
+  max-height: 230px;
+  overflow: auto;
+  line-height: 1.8;
+}
+.matched-reading small {
+  display: block;
+  margin-top: 9px;
+}
