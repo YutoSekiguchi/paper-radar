@@ -1,7 +1,6 @@
-import { useFinder } from './ui'
-import { useState as S, useEffect as E, useMemo as M, useRef as R } from 'react'
-import { createRoot } from 'react-dom/client'
 import {
+  useFinder,
+  useEditing,
   Boundary,
   Workspace,
   Dialog,
@@ -12,32 +11,16 @@ import {
   Field,
   Section,
   Blank,
-  Switches,
   SearchBox,
   FileBtn,
-  Meter,
-  useKeys,
   useApp,
   form,
   required,
 } from './ui'
-import {
-  uid,
-  localDay,
-  dateText,
-  daysLeft,
-  countdown,
-  clock,
-  safeURL,
-  download,
-  csv,
-  textOf,
-  replaceBy,
-  clamp,
-  repoLink,
-} from './data'
+import { useState, useEffect, useMemo } from 'react'
+import { createRoot } from 'react-dom/client'
+import { safeURL, download, textOf, replaceBy } from './data'
 import './app.css'
-
 import {
   Radar,
   BookMarked,
@@ -47,18 +30,11 @@ import {
   Download,
   Search,
   Bookmark,
-  Check,
   Plus,
-  Link2,
-  Upload,
-  FileUp,
   Pencil,
   Trash2,
   X,
-  Tags,
-  RefreshCw,
   BookOpen,
-  FileText,
   Star,
   Copy,
 } from 'lucide-react'
@@ -76,6 +52,8 @@ import {
   searchWorks,
   statuses,
   paper,
+  report,
+  glossary,
 } from './model'
 import { readDocument, docs } from './reader'
 const nav = [
@@ -97,43 +75,43 @@ const guide = [
   ['検討する', 'タグを手がかりにテーマを掛け合わせて、次の文献検索につなげます。'],
 ]
 const privacy = '検索時のみ入力した検索語・条件をCrossrefへ送ります。保存した原稿は検索に送信しません。'
-import { report, glossary } from './model'
 function App() {
-  const { data: d, page, go, set, notify, fail } = useApp(),
-    [q, Q] = S(''),
-    [acm, C] = S(false),
-    [since, Y] = S(''),
-    [recent, N] = S(false),
-    [busy, B] = S(false),
-    [list, L] = S(null),
-    [error, err] = S(''),
-    [needle, F] = S(''),
-    [state, H] = S(''),
-    [edit, A] = S(null),
-    [imports, I] = S(null),
-    [focus, P] = S(''),
-    [tags, G] = S([]),
-    [draft, D] = S(d.draft),
-    [pending, Z] = S(false),
-    [unseen, Only] = S(false),
-    [bil, Bil] = S(true),
-    [byDraft, rankFirst] = S(false),
-    [maxBooks, moreBooks] = S(40),
-    [maxHits, moreHits] = S(25)
+  const { data: d, page, go, set, notify } = useApp(),
+    [q, setQ] = useState(''),
+    [acm, setAcm] = useState(false),
+    [since, setSince] = useState(''),
+    [recent, setRecent] = useState(false),
+    [busy, setBusy] = useState(false),
+    [list, setList] = useState(null),
+    [error, setError] = useState(''),
+    [needle, setNeedle] = useState(''),
+    [state, setState] = useState(''),
+    [edit, setEdit] = useState(null),
+    [imports, setImports] = useState(null),
+    [focus, setFocus] = useState(''),
+    [tags, setTags] = useState([]),
+    [draft, setDraft] = useState(d.draft),
+    [pending, setPending] = useState(false),
+    [unseen, setUnseen] = useState(false),
+    [bil, setBil] = useState(true),
+    [byDraft, setByDraft] = useState(false),
+    [maxBooks, setMaxBooks] = useState(40),
+    [maxHits, setMaxHits] = useState(25)
   const condition = (word) => d.filters?.find((row) => row.word === word)
   const loadQuery = (word) => {
     const f = condition(word)
-    Q(word)
-    C(!!f?.acm)
-    Y(f?.since || '')
-    N(!!f?.recent)
+    setQ(word)
+    setAcm(!!f?.acm)
+    setSince(f?.since || '')
+    setRecent(!!f?.recent)
   }
   const fresh = list?.items.filter((p) => !d.papers.some((x) => same(x, p))) || []
-  E(() => {
-    D(d.draft)
+  useEditing(draft !== d.draft, '原稿の変更が反映されていません。')
+  useEffect(() => {
+    setDraft(d.draft)
   }, [d.draft])
-  E(() => moreBooks(40), [state, needle])
-  E(() => moreHits(25), [bil, d.draft])
+  useEffect(() => setMaxBooks(40), [state, needle])
+  useEffect(() => setMaxHits(25), [bil, d.draft])
   const library = d.papers,
     tagset = Array.from(new Set(library.flatMap((p) => p.tags)))
   const visible = library.filter(
@@ -144,11 +122,11 @@ function App() {
         .toLowerCase()
         .includes(needle.trim().toLowerCase()),
   )
-  const ranking = M(
+  const ranking = useMemo(
     () => (page === 'compare' ? compare(d.draft, library, bil) : []),
     [page, d.draft, library, bil],
   )
-  const remoteMatches = M(
+  const remoteMatches = useMemo(
     () => (d.draft && list ? compare(d.draft, list.items, bil) : []),
     [list, d.draft, bil],
   )
@@ -167,15 +145,22 @@ function App() {
   async function search(e) {
     e.preventDefault()
     if (!q.trim() || busy) return
-    Only(false)
-    B(true)
-    err('')
-    L(null)
+    setUnseen(false)
+    setBusy(true)
+    setError('')
+    setList(null)
     try {
-      const items = await searchWorks(q, { acm, since, newest: recent })
-      L({ items, text: q.trim() })
+      const items = await searchWorks(q, {
+        acm,
+        since,
+        newest: recent,
+      })
+      setList({
+        items,
+        text: q.trim(),
+      })
     } catch (e) {
-      err(
+      setError(
         e.name === 'TimeoutError'
           ? '時間がかかっています。もう一度お試しください。'
           : e instanceof TypeError
@@ -183,7 +168,7 @@ function App() {
             : e.message,
       )
     } finally {
-      B(false)
+      setBusy(false)
     }
   }
   function add(rows) {
@@ -199,14 +184,18 @@ function App() {
         news.push(item)
       }
     }
-    if (news.length) set({ ...d, papers: [...news, ...library] })
+    if (news.length)
+      set({
+        ...d,
+        papers: [...news, ...library],
+      })
     notify(
       news.length +
         '件を追加' +
         (changed ? ' ・ 重複キーを変更 ' + changed + '件' : '') +
         (rows.length > news.length ? ' ・ 重複 ' + (rows.length - news.length) + '件を除外' : ''),
     )
-    I(null)
+    setImports(null)
   }
   function save(fd) {
     const x = form(fd)
@@ -216,18 +205,24 @@ function App() {
       throw Error(
         '引用キーには文字・数字・ハイフン・アンダースコア・ピリオドなどを指定できます。空白は使えません。',
       )
-    const p = paper({ ...edit, ...x })
+    const p = paper({
+      ...edit,
+      ...x,
+    })
     if (library.some((r) => r.id !== p.id && citeKey(r) === citeKey(p)))
       throw Error('引用キーが重複しています。別のキーを指定してください。')
     if (library.some((r) => r.id !== p.id && same(r, p)))
       throw Error('同じDOIまたはタイトルの文献が既にあります。')
-    set({ ...d, papers: replaceBy(library, p) })
-    A(null)
+    set({
+      ...d,
+      papers: replaceBy(library, p),
+    })
+    setEdit(null)
     notify('文献を保存しました')
   }
   const reading = (p) => (p.doi && /^10\.\d+\/.+/.test(p.doi) ? 'https://doi.org/' + p.doi : p.url)
   const selectPaper = (p) => {
-    A(p)
+    setEdit(p)
   }
   function row(p, remote = false) {
     const saved = remote ? library.find((v) => same(v, p)) : p
@@ -275,7 +270,13 @@ function App() {
                 aria-label={p.title + 'のステータス'}
                 value={saved.status}
                 onChange={(e) =>
-                  set({ ...d, papers: replaceBy(library, { ...saved, status: e.target.value }) })
+                  set({
+                    ...d,
+                    papers: replaceBy(library, {
+                      ...saved,
+                      status: e.target.value,
+                    }),
+                  })
                 }
               >
                 {statuses.map((x) => (
@@ -290,7 +291,12 @@ function App() {
               >
                 引用をコピー
               </Btn>
-              <Btn variant="ghost icon" aria-label="文献を編集" icon={Pencil} onClick={() => A(saved)} />
+              <Btn
+                variant="ghost icon"
+                aria-label="文献を編集"
+                icon={Pencil}
+                onClick={() => setEdit(saved)}
+              />
             </div>
           ) : (
             <Btn icon={Bookmark} variant="soft" onClick={() => add([p])}>
@@ -308,20 +314,20 @@ function App() {
         const papers = parseImport(await textOf(f, 3))
         if (!papers.length) throw Error('タイトルを含むBibTeXまたはRISを指定してください。')
         if (papers.length > 1500) throw Error('1,500件以内に分けて読み込んでください。')
-        I(papers)
+        setImports(papers)
       }}
     >
       BibTeX / RIS
     </FileBtn>
   )
   const manual = (
-    <Btn variant="primary" icon={Plus} onClick={() => A(paper({}))}>
+    <Btn variant="primary" icon={Plus} onClick={() => setEdit(paper({}))}>
       手動で追加
     </Btn>
   )
   const toLib = () => {
-    F('')
-    H('')
+    setNeedle('')
+    setState('')
     go('papers')
   }
   const liveTags = tags.filter((t) => tagset.includes(t))
@@ -330,7 +336,7 @@ function App() {
       label: r.title,
       type: '文献',
       text: [r.authors, r.venue, r.doi, ...r.tags, r.note].join(' '),
-      action: () => A(r),
+      action: () => setEdit(r),
     })),
     ...d.queries.map((t) => ({
       label: t,
@@ -364,7 +370,7 @@ function App() {
                     required
                     placeholder="例　programming feedback"
                     value={q}
-                    onChange={(e) => Q(e.target.value)}
+                    onChange={(e) => setQ(e.target.value)}
                     maxLength={300}
                   />
                 </div>
@@ -381,7 +387,12 @@ function App() {
                       ...d,
                       queries: [word, ...d.queries.filter((v) => v !== word)],
                       filters: [
-                        { word, since, acm, recent },
+                        {
+                          word,
+                          since,
+                          acm,
+                          recent,
+                        },
                         ...(d.filters || []).filter((v) => v.word !== word),
                       ],
                     })
@@ -393,20 +404,29 @@ function App() {
               </div>
               <div className="between">
                 <div className="row">
-                  <select aria-label="出版年" value={since} onChange={(e) => Y(e.target.value)}>
+                  <select aria-label="出版年" value={since} onChange={(e) => setSince(e.target.value)}>
                     <option value="">すべての年</option>
-                    {Array.from({ length: 20 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+                    {Array.from(
+                      {
+                        length: 20,
+                      },
+                      (_, i) => new Date().getFullYear() - i,
+                    ).map((y) => (
                       <option value={y} key={y}>
                         {y}年以降
                       </option>
                     ))}
                   </select>
                   <label className="check">
-                    <input type="checkbox" checked={acm} onChange={(e) => C(e.target.checked)} />
+                    <input type="checkbox" checked={acm} onChange={(e) => setAcm(e.target.checked)} />
                     ACM（10.1145）
                   </label>
                   <label className="check">
-                    <input type="checkbox" checked={recent} onChange={(e) => N(e.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={recent}
+                      onChange={(e) => setRecent(e.target.checked)}
+                    />
                     新しい順
                   </label>
                 </div>
@@ -418,7 +438,7 @@ function App() {
                 title={busy ? '文献を検索中' : list ? '「' + list.text + '」の結果' : '最近の保存文献'}
                 actions={
                   list ? (
-                    <Btn variant="small" onClick={() => L(null)}>
+                    <Btn variant="small" onClick={() => setList(null)}>
                       検索を閉じる
                     </Btn>
                   ) : (
@@ -429,25 +449,39 @@ function App() {
                 }
               >
                 {list?.items.length > 0 && (
-                  <div className="between" style={{ marginBottom: 16 }}>
+                  <div
+                    className="between"
+                    style={{
+                      marginBottom: 16,
+                    }}
+                  >
                     <label className="check">
-                      <input type="checkbox" checked={unseen} onChange={(e) => Only(e.target.checked)} />
+                      <input
+                        type="checkbox"
+                        checked={unseen}
+                        onChange={(e) => setUnseen(e.target.checked)}
+                      />
                       未保存のみ（{fresh.length} / {list.items.length}）
                     </label>
-                    <Btn variant="small" onClick={() => I(fresh)} disabled={!fresh.length}>
+                    <Btn variant="small" onClick={() => setImports(fresh)} disabled={!fresh.length}>
                       未保存分をまとめて確認
                     </Btn>
                   </div>
                 )}
                 {list?.items.length > 0 && d.draft && (
-                  <div className="notice stack compact" style={{ marginBottom: 14 }}>
+                  <div
+                    className="notice stack compact"
+                    style={{
+                      marginBottom: 14,
+                    }}
+                  >
                     <div className="between">
                       <b>原稿と共通語がある文献　{remoteMatches.filter((r) => r.match).length}件</b>
                       <label className="check">
                         <input
                           type="checkbox"
                           checked={byDraft}
-                          onChange={(e) => rankFirst(e.target.checked)}
+                          onChange={(e) => setByDraft(e.target.checked)}
                         />
                         共通語の多い順
                       </label>
@@ -501,7 +535,12 @@ function App() {
                             <span>
                               {x}
                               {condition(x) && (
-                                <small style={{ display: 'block', textAlign: 'left' }}>
+                                <small
+                                  style={{
+                                    display: 'block',
+                                    textAlign: 'left',
+                                  }}
+                                >
                                   {[
                                     condition(x).acm ? 'ACM' : '全出版元',
                                     condition(x).since ? condition(x).since + '年以降' : '全年',
@@ -533,7 +572,11 @@ function App() {
                 <section className="hero stack">
                   <BookOpen />
                   <h2>原稿と照らし合わせる</h2>
-                  <p>保存した{library.length}件と共通語のある段落を確認できます。</p>
+                  <p>
+                    {library.length
+                      ? '保存した' + library.length + '件と共通語のある段落を確認できます。'
+                      : '原稿を先に登録すると、検索結果と共通する語をその場で確認できます。'}
+                  </p>
                   <Btn onClick={() => go('compare')}>
                     原稿を開く <ArrowRight size={16} />
                   </Btn>
@@ -564,8 +607,12 @@ function App() {
           </Heading>
           <Section className="stack">
             <div className="between">
-              <SearchBox value={needle} set={F} placeholder="文献・メモ・タグを検索" />
-              <select value={state} aria-label="状態で絞り込む" onChange={(e) => H(e.target.value)}>
+              <SearchBox value={needle} set={setNeedle} placeholder="文献・メモ・タグを検索" />
+              <select
+                value={state}
+                aria-label="状態で絞り込む"
+                onChange={(e) => setState(e.target.value)}
+              >
                 <option value="">全ステータス</option>
                 {statuses.map((x) => (
                   <option key={x}>{x}</option>
@@ -582,7 +629,7 @@ function App() {
             {tagset.length > 0 && (
               <div className="paper-cloud">
                 {tagset.slice(0, 24).map((t) => (
-                  <button key={t} onClick={() => F(needle === t ? '' : t)}>
+                  <button key={t} onClick={() => setNeedle(needle === t ? '' : t)}>
                     #{t}
                   </button>
                 ))}
@@ -592,7 +639,7 @@ function App() {
               <>
                 <div className="list">{visible.slice(0, maxBooks).map((p) => row(p))}</div>
                 {visible.length > maxBooks && (
-                  <Btn onClick={() => moreBooks(maxBooks + 40)}>
+                  <Btn onClick={() => setMaxBooks(maxBooks + 40)}>
                     さらに表示（残り{visible.length - maxBooks}件）
                   </Btn>
                 )}
@@ -615,32 +662,30 @@ function App() {
             >
               照合メモを保存
             </Btn>
-            {pending ? (
-              '読み込んでいます…'
-            ) : (
-              <FileBtn
-                accept={docs}
-                onFile={async (f) => {
-                  Z(true)
-                  try {
-                    const s = await readDocument(f)
-                    if (s.length > 150000) throw Error('照合する範囲を15万文字以内にしてください。')
-                    D(s)
-                    P('')
-                    notify('読み込みました。「保存して照合」で反映します。')
-                  } finally {
-                    Z(false)
-                  }
-                }}
-              >
-                原稿を開く
-              </FileBtn>
-            )}
+            <FileBtn
+              accept={docs}
+              onFile={async (f) => {
+                if (draft !== d.draft && !confirm('未反映の原稿を新しいファイルで置き換えますか？'))
+                  return
+                setPending(true)
+                try {
+                  const s = await readDocument(f)
+                  if (s.length > 150000) throw Error('照合する範囲を15万文字以内にしてください。')
+                  setDraft(s)
+                  setFocus('')
+                  notify('読み込みました。「保存して照合」で反映します。')
+                } finally {
+                  setPending(false)
+                }
+              }}
+            >
+              原稿を開く
+            </FileBtn>
           </Heading>
           <div className="split">
             <Section className="stack sticky" title="原稿のテキスト">
               <label className="check">
-                <input type="checkbox" checked={bil} onChange={(e) => Bil(e.target.checked)} />
+                <input type="checkbox" checked={bil} onChange={(e) => setBil(e.target.checked)} />
                 日英の研究用語を対応付ける
               </label>
               <details>
@@ -649,26 +694,44 @@ function App() {
               </details>
               <textarea
                 className="draft-editor"
+                readOnly={pending}
+                aria-busy={pending}
                 spellCheck={false}
                 aria-label="原稿"
                 placeholder="空行で段落を区切って貼り付けてください"
                 value={draft}
                 maxLength={150000}
-                onChange={(e) => D(e.target.value)}
+                onChange={(e) => setDraft(e.target.value)}
               />
               <small>
                 空行ごとに比較。各1,000文字・最大200区間。日本語と英語をまたぐ照合には両方の言語のタグを使います。
               </small>
               <div className="between">
-                <Btn variant="ghost" onClick={() => D('')}>
-                  入力を消す
-                </Btn>
+                {draft !== d.draft ? (
+                  <Btn
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => {
+                      if (confirm('未反映の入力を破棄し、最後に保存した原稿に戻しますか？'))
+                        setDraft(d.draft)
+                    }}
+                  >
+                    保存時に戻す
+                  </Btn>
+                ) : (
+                  <Btn variant="ghost" disabled={pending || !draft} onClick={() => setDraft('')}>
+                    入力を消す
+                  </Btn>
+                )}
                 <Btn
                   variant="primary"
                   disabled={pending}
                   onClick={() => {
-                    set({ ...d, draft })
-                    P('')
+                    set({
+                      ...d,
+                      draft,
+                    })
+                    setFocus('')
                     notify('照合しました')
                   }}
                 >
@@ -695,7 +758,7 @@ function App() {
                     .slice(0, maxHits)
                     .map(({ paper: p, match, pairs }) => (
                       <article key={p.id} className="hit stack compact">
-                        <button className="paper-title" onClick={() => A(p)}>
+                        <button className="paper-title" onClick={() => setEdit(p)}>
                           {p.title}
                         </button>
                         {(focus === p.id ? pairs : [match]).map((pair) => (
@@ -713,7 +776,7 @@ function App() {
                         ))}
                         <div className="between">
                           {pairs.length > 1 && (
-                            <Btn variant="small" onClick={() => P(focus === p.id ? '' : p.id)}>
+                            <Btn variant="small" onClick={() => setFocus(focus === p.id ? '' : p.id)}>
                               {focus === p.id ? '折りたたむ' : '他の' + (pairs.length - 1) + '段落'}
                             </Btn>
                           )}
@@ -722,7 +785,13 @@ function App() {
                             variant="small"
                             disabled={p.status === '引用候補'}
                             onClick={() =>
-                              set({ ...d, papers: replaceBy(library, { ...p, status: '引用候補' }) })
+                              set({
+                                ...d,
+                                papers: replaceBy(library, {
+                                  ...p,
+                                  status: '引用候補',
+                                }),
+                              })
                             }
                           >
                             {p.status === '引用候補' ? '引用候補に保存済み' : '引用候補にする'}
@@ -732,7 +801,7 @@ function App() {
                     ))
                 )}
                 {hitCount > maxHits && (
-                  <Btn onClick={() => moreHits(maxHits + 25)}>
+                  <Btn onClick={() => setMaxHits(maxHits + 25)}>
                     さらに表示（残り{hitCount - maxHits}件）
                   </Btn>
                 )}
@@ -753,7 +822,7 @@ function App() {
                       key={t}
                       aria-pressed={liveTags.includes(t)}
                       onClick={() =>
-                        G(
+                        setTags(
                           liveTags.includes(t)
                             ? liveTags.filter((x) => x !== t)
                             : [...liveTags.slice(-1), t],
@@ -778,8 +847,8 @@ function App() {
                   <Btn
                     variant="primary"
                     onClick={() => {
-                      Q(liveTags.join(' '))
-                      L(null)
+                      setQ(liveTags.join(' '))
+                      setList(null)
                       go('find')
                     }}
                   >
@@ -789,7 +858,7 @@ function App() {
                   {library
                     .filter((p) => liveTags.every((t) => p.tags.includes(t)))
                     .map((p) => (
-                      <button className="item" key={p.id} onClick={() => A(p)}>
+                      <button className="item" key={p.id} onClick={() => setEdit(p)}>
                         {p.title}
                       </button>
                     ))}
@@ -809,7 +878,7 @@ function App() {
                   .filter((p) => liveTags.some((t) => p.tags.includes(t)))
                   .map((p) => (
                     <div key={p.id}>
-                      <button className="paper-title" onClick={() => A(p)}>
+                      <button className="paper-title" onClick={() => setEdit(p)}>
                         {p.title}
                       </button>
                       <small>{p.tags.join(' ・ ')}</small>
@@ -824,7 +893,7 @@ function App() {
       {imports && (
         <Dialog
           title={imports.length + '件の文献を確認'}
-          close={() => I(null)}
+          close={() => setImports(null)}
           submit={() => add(imports)}
           save="重複を除いて追加"
         >
@@ -839,7 +908,7 @@ function App() {
       {edit && (
         <Dialog
           title="文献の詳細"
-          close={() => A(null)}
+          close={() => setEdit(null)}
           submit={save}
           extra={
             library.some((x) => x.id === edit.id) && (
@@ -848,8 +917,11 @@ function App() {
                 variant="ghost warning"
                 onClick={() => {
                   if (confirm('この文献を削除しますか？')) {
-                    set({ ...d, papers: library.filter((p) => p.id !== edit.id) })
-                    A(null)
+                    set({
+                      ...d,
+                      papers: library.filter((p) => p.id !== edit.id),
+                    })
+                    setEdit(null)
                   }
                 }}
               >
@@ -909,6 +981,16 @@ function App() {
 }
 createRoot(document.getElementById('root')).render(
   <Boundary>
-    <Workspace {...{ App, demo, empty, validate, nav, guide, privacy }} />
+    <Workspace
+      {...{
+        App,
+        demo,
+        empty,
+        validate,
+        nav,
+        guide,
+        privacy,
+      }}
+    />
   </Boundary>,
 )
