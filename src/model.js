@@ -26,7 +26,13 @@ export const validate = (d) =>
           typeof f.recent === 'boolean' &&
           (!f.since || /^\d{4}$/.test(f.since)),
       )))
-export const statuses = ['未読', '読む予定', '既読', '引用候補', '資料内引用']
+export const statuses = ['未読', '読む予定', '既読', '引用候補', '資料内引用', '研究業績']
+// Reading status can change while a paper remains in both source collections.
+export const inStatus = (paper, key) =>
+  paper.status === key ||
+  (['研究業績', '資料内引用'].includes(key) &&
+    Array.isArray(paper.collections) &&
+    paper.collections.includes(key))
 export function cleanDOI(s = '') {
   return s
     .trim()
@@ -49,6 +55,12 @@ export function paper(row) {
   ]
   return {
     ...out,
+    ...(Array.isArray(row.collections)
+      ? { collections: row.collections.filter((t) => typeof t === 'string') }
+      : {}),
+    ...(typeof row.sourceRecord === 'string'
+      ? { sourceRecord: row.sourceRecord, sourcePage: row.sourcePage, sourceKind: row.sourceKind }
+      : {}),
     id: row.id || uid(),
     citekey: validKey(row.citekey) ? row.citekey : '',
     status: statuses.includes(row.status) ? row.status : '未読',

@@ -18,7 +18,7 @@ import {
   form,
   required,
 } from './ui'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useEffectEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { safeURL, download, textOf, replaceBy } from './data'
 import './app.css'
@@ -61,6 +61,7 @@ import {
   same,
   searchWorks,
   statuses,
+  inStatus,
   paper,
   report,
   glossary,
@@ -111,6 +112,31 @@ function App() {
     [byDraft, setByDraft] = useState(false),
     [maxBooks, setMaxBooks] = useState(40),
     [maxHits, setMaxHits] = useState(25)
+  const openTopic = useEffectEvent(() => {
+    const query = new URLSearchParams(location.hash.slice(1))
+    const topic = query.get('topic')
+    if (
+      !topic ||
+      !document.querySelector('meta[name="research-session"]') ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    setState('')
+    setNeedle(topic)
+    go('papers')
+    query.delete('topic')
+    history.replaceState(
+      null,
+      '',
+      location.pathname + location.search + (query.size ? '#' + query.toString() : ''),
+    )
+  })
+  useEffect(() => {
+    const follow = () => openTopic()
+    follow()
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
   const condition = (word) => d.filters?.find((row) => row.word === word)
   const loadQuery = (word) => {
     const f = condition(word)
@@ -138,11 +164,11 @@ function App() {
   const library = d.papers,
     tagset = Array.from(new Set(library.flatMap((p) => p.tags)))
   const recordedStatuses = statuses
-    .map((name, idx) => ({ name, idx, count: library.filter((x) => x.status === name).length }))
+    .map((name, idx) => ({ name, idx, count: library.filter((x) => inStatus(x, name)).length }))
     .filter((x) => x.count)
   const visible = library.filter(
     (p) =>
-      (!state || p.status === state) &&
+      (!state || inStatus(p, state)) &&
       [p.title, p.authors, p.year, p.doi, p.note, p.abstract, ...p.tags, p.venue, citeKey(p)]
         .join(' ')
         .toLowerCase()
@@ -327,7 +353,8 @@ function App() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                引用元のスライドを開く <ArrowRight size={14} />
+                {p.sourceKind === 'paper' ? 'このMacの原稿を開く' : '引用元のスライドを開く'}{' '}
+                <ArrowRight size={14} />
               </a>
             )}
           <div className="between ref-actions">

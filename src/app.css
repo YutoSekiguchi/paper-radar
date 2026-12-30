@@ -618,6 +618,9 @@
   white-space: normal;
 }
 
+.status-5 {
+  --status: var(--green);
+}
 .status-4 {
   --status: var(--accent);
 }
