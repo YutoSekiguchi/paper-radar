@@ -98,3 +98,15 @@
   display: block;
   margin-top: 9px;
 }
+
+@media (pointer: coarse) {
+  .paper-title {
+    min-height: 40px;
+  }
+}
+
+@media (pointer: coarse) {
+  .paper-cloud button {
+    min-height: 40px;
+  }
+}

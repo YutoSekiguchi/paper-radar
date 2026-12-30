@@ -320,6 +320,29 @@ function App() {
       BibTeX / RIS
     </FileBtn>
   )
+  const draftInput = (dropOnly = false) => (
+    <FileBtn
+      accept={docs}
+      dropOnly={dropOnly}
+      disabled={pending}
+      onFile={async (f) => {
+        if (draft !== d.draft && !confirm('未反映の原稿を新しいファイルで置き換えますか？')) return
+        setPending(true)
+        try {
+          const s = await readDocument(f)
+          if (s.length > 150000) throw Error('照合する範囲を15万文字以内にしてください。')
+          setDraft(s)
+          if (dropOnly) go('compare')
+          setFocus('')
+          notify('読み込みました。「保存して照合」で反映します。')
+        } finally {
+          setPending(false)
+        }
+      }}
+    >
+      原稿を開く
+    </FileBtn>
+  )
   const manual = (
     <Btn variant="primary" icon={Plus} onClick={() => setEdit(paper({}))}>
       手動で追加
@@ -355,6 +378,7 @@ function App() {
             {input}
             {manual}
           </Heading>
+          {draftInput(true)}
           <div className="stack">
             <form onSubmit={search} className="radar-cover stack">
               <label className="search-label" htmlFor="terms">
@@ -605,6 +629,7 @@ function App() {
             {input}
             {manual}
           </Heading>
+          {draftInput(true)}
           <Section className="stack">
             <div className="between">
               <SearchBox value={needle} set={setNeedle} placeholder="文献・メモ・タグを検索" />
@@ -662,25 +687,7 @@ function App() {
             >
               照合メモを保存
             </Btn>
-            <FileBtn
-              accept={docs}
-              onFile={async (f) => {
-                if (draft !== d.draft && !confirm('未反映の原稿を新しいファイルで置き換えますか？'))
-                  return
-                setPending(true)
-                try {
-                  const s = await readDocument(f)
-                  if (s.length > 150000) throw Error('照合する範囲を15万文字以内にしてください。')
-                  setDraft(s)
-                  setFocus('')
-                  notify('読み込みました。「保存して照合」で反映します。')
-                } finally {
-                  setPending(false)
-                }
-              }}
-            >
-              原稿を開く
-            </FileBtn>
+            {draftInput()}
           </Heading>
           <div className="split">
             <Section className="stack sticky" title="原稿のテキスト">
