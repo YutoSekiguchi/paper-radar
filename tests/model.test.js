@@ -10,6 +10,7 @@ import {
   compare,
   fromCrossref,
   cleanDOI,
+  topicIndex,
 } from '../src/model.js'
 test('schema', () => {
   assert.ok(validate(demo))
@@ -65,4 +66,22 @@ test('citation keys survive filtering, editing and export', () => {
   assert.ok(!validKey('a}b'))
   const p = paper({ title: 'ABC' })
   assert.equal(citeKey(paper({ ...p, title: 'Q' })), citeKey(p))
+})
+
+test('theme suggestions count real joint occurrences once per article', () => {
+  const papers = [
+    { tags: ['Ａ', 'A', 'a', '検討', 'B'] },
+    { tags: ['a', '検討'] },
+    { tags: ['単独', '単独'] },
+  ]
+  const { topics, groups, suggestions } = topicIndex(papers)
+  assert.equal(topics.get('Ａ'), 2)
+  assert.equal(groups.get(papers[0]).size, 3)
+  assert.deepEqual(suggestions[0], { tags: ['Ａ', '検討'], count: 2 })
+  assert.equal(suggestions.length, 3)
+  assert.ok(!suggestions.some((item) => item.tags.includes('単独')))
+  assert.deepEqual(topicIndex([]).suggestions, [])
+  const wide = topicIndex([{ tags: Array.from({ length: 200 }, (_, i) => String(i)) }])
+  assert.equal(wide.topics.size, 200)
+  assert.equal(wide.suggestions.length, 6)
 })

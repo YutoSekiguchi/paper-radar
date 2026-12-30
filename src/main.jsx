@@ -1,4 +1,5 @@
 import {
+  Shortcuts,
   useFinder,
   useEditing,
   Boundary,
@@ -23,9 +24,18 @@ import { safeURL, download, textOf, replaceBy } from './data'
 import './app.css'
 import {
   Radar,
+  FileText,
+  Globe2,
+  UserRound,
+  Undo2,
+  Highlighter,
+  BookmarkCheck,
+  History,
+  BookOpenCheck,
   BookMarked,
   NotepadText,
   Network,
+  ArrowLeftRight,
   ArrowRight,
   Download,
   Search,
@@ -54,6 +64,7 @@ import {
   paper,
   report,
   glossary,
+  topicIndex,
 } from './model'
 import { readDocument, docs } from './reader'
 const nav = [
@@ -90,6 +101,9 @@ function App() {
     [imports, setImports] = useState(null),
     [focus, setFocus] = useState(''),
     [tags, setTags] = useState([]),
+    [tagQuery, setTagQuery] = useState(''),
+    [tagLimit, setTagLimit] = useState(24),
+    [relatedLimit, setRelatedLimit] = useState(15),
     [draft, setDraft] = useState(d.draft),
     [pending, setPending] = useState(false),
     [unseen, setUnseen] = useState(false),
@@ -104,6 +118,15 @@ function App() {
     setAcm(!!f?.acm)
     setSince(f?.since || '')
     setRecent(!!f?.recent)
+  }
+  function restoreSearch(word) {
+    if (!word) return
+    loadQuery(word)
+    requestAnimationFrame(() => {
+      const field = document.getElementById('terms')
+      field?.focus({ preventScroll: true })
+      field?.scrollIntoView({ block: 'center' })
+    })
   }
   const fresh = list?.items.filter((p) => !d.papers.some((x) => same(x, p))) || []
   useEditing(draft !== d.draft, '原稿の変更が反映されていません。')
@@ -145,6 +168,7 @@ function App() {
   async function search(e) {
     e.preventDefault()
     if (!q.trim() || busy) return
+    e.currentTarget.querySelector('input[type=search]')?.blur()
     setUnseen(false)
     setBusy(true)
     setError('')
@@ -228,81 +252,105 @@ function App() {
     const saved = remote ? library.find((v) => same(v, p)) : p
     const match = remote && remoteMatches.find((r) => r.paper.id === p.id)?.match
     return (
-      <article key={p.id} className="stack compact">
-        <div className="between">
-          <small>{[p.year, p.venue].filter(Boolean).join(' ・ ') || '掲載情報なし'}</small>
-          {saved && <Tag tone={saved.status === '引用候補' ? 'green' : 'gray'}>{saved.status}</Tag>}
+      <article key={p.id} className="reference">
+        <div className="ref-glyph" aria-hidden>
+          <FileText size={22} strokeWidth={1.6} />
         </div>
-        <button className="paper-title" onClick={() => selectPaper(saved || p)}>
-          {p.title}
-        </button>
-        <p className="muted bookline">{p.authors || '著者情報なし'}</p>
-        {p.abstract && (
-          <details>
-            <summary>抄録</summary>
-            <p>{p.abstract}</p>
-          </details>
-        )}
-        {match && (
-          <details className="matched-reading">
-            <summary>
-              原稿の区間 {match.index + 1} と共通　{match.overlap.slice(0, 3).join('、')}
-              {match.score > 3 ? ' ほか' + (match.score - 3) + '語' : ''}
-            </summary>
-            <p className="pre">{match.text}</p>
-            <small>
-              {p.abstract ? '題名・抄録' : '題名のみ'}
-              を照合しました。対象、方法、評価条件の違いを原文で確認してください。
-            </small>
-          </details>
-        )}
-        {p.note && <p className="reading pre">{p.note}</p>}
-        <div className="between">
-          <div className="row tight">
-            {reading(p) && <Link href={reading(p)}>原文へ</Link>}
-            {p.tags.map((t) => (
-              <Tag key={t}>{t}</Tag>
-            ))}
-          </div>
-          {saved ? (
-            <div className="row tight">
-              <select
-                aria-label={p.title + 'のステータス'}
-                value={saved.status}
-                onChange={(e) =>
-                  set({
-                    ...d,
-                    papers: replaceBy(library, {
-                      ...saved,
-                      status: e.target.value,
-                    }),
-                  })
-                }
-              >
-                {statuses.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-              <Btn
-                icon={Copy}
-                variant="ghost small"
-                title={citeKey(saved)}
-                onClick={() => copyCitation(saved)}
-              >
-                引用をコピー
-              </Btn>
-              <Btn
-                variant="ghost icon"
-                aria-label="文献を編集"
-                icon={Pencil}
-                onClick={() => setEdit(saved)}
-              />
+        <div className="stack compact ref-body">
+          <div className="between ref-source">
+            <div className="row tight grow">
+              <span className="year">{p.year || '年不明'}</span>
+              <small>{p.venue || '掲載情報なし'}</small>
             </div>
-          ) : (
-            <Btn icon={Bookmark} variant="soft" onClick={() => add([p])}>
-              保存
-            </Btn>
+            {saved ? (
+              <div className={'ref-status status-' + statuses.indexOf(saved.status)}>
+                <select
+                  aria-label={p.title + 'のステータス'}
+                  value={saved.status}
+                  onChange={(e) =>
+                    set({
+                      ...d,
+                      papers: replaceBy(library, {
+                        ...saved,
+                        status: e.target.value,
+                      }),
+                    })
+                  }
+                >
+                  {statuses.map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <Btn icon={Bookmark} variant="soft small" onClick={() => add([p])}>
+                保存
+              </Btn>
+            )}
+          </div>
+          <button className="paper-title" onClick={() => selectPaper(saved || p)}>
+            {p.title}
+          </button>
+          <p className="muted bookline" title={p.authors}>
+            <UserRound size={13} /> {p.authors || '著者情報なし'}
+          </p>
+          {p.abstract && (
+            <details>
+              <summary>抄録</summary>
+              <p>{p.abstract}</p>
+            </details>
           )}
+          {match && (
+            <details className="matched-reading">
+              <summary>
+                原稿の区間 {match.index + 1} と共通　{match.overlap.slice(0, 3).join('、')}
+                {match.score > 3 ? ' ほか' + (match.score - 3) + '語' : ''}
+              </summary>
+              <p className="pre">{match.text}</p>
+              <small>
+                {p.abstract ? '題名・抄録' : '題名のみ'}
+                を照合しました。対象、方法、評価条件の違いを原文で確認してください。
+              </small>
+            </details>
+          )}
+          {p.note && <p className="reading pre">{p.note}</p>}
+          <div className="between ref-actions">
+            <div className="row tight">
+              {reading(p) && <Link href={reading(p)}>原文へ</Link>}
+              {p.tags.map((t) => (
+                <button
+                  key={t}
+                  className="ref-tag"
+                  title={'ライブラリで「' + t + '」を検索'}
+                  onClick={() => {
+                    setState('')
+                    setNeedle(t)
+                    go('papers')
+                  }}
+                >
+                  #{t}
+                </button>
+              ))}
+            </div>
+            {saved && (
+              <div className="row tight">
+                <Btn
+                  icon={Copy}
+                  variant="ghost small"
+                  title={citeKey(saved)}
+                  onClick={() => copyCitation(saved)}
+                >
+                  引用をコピー
+                </Btn>
+                <Btn
+                  variant="ghost icon"
+                  aria-label="文献を編集"
+                  icon={Pencil}
+                  onClick={() => setEdit(saved)}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </article>
     )
@@ -353,7 +401,25 @@ function App() {
     setState('')
     go('papers')
   }
-  const liveTags = tags.filter((t) => tagset.includes(t))
+  const topics = useMemo(() => (page === 'ideas' ? topicIndex(library) : null), [page, library])
+  const liveTags = tags.filter((t) => topics?.topics.has(t))
+  const availableTags =
+    topics?.sorted.filter((t) =>
+      t.normalize('NFKC').toLowerCase().includes(tagQuery.trim().normalize('NFKC').toLowerCase()),
+    ) || []
+  const related = liveTags.length
+    ? library.filter((p) => liveTags.some((t) => topics.groups.get(p).has(t)))
+    : []
+  const common =
+    liveTags.length === 2
+      ? related.filter((p) => liveTags.every((t) => topics.groups.get(p).has(t)))
+      : []
+  const chooseTags = (values) => {
+    setTags(values)
+    setRelatedLimit(15)
+    setTagQuery('')
+    setTagLimit(24)
+  }
   useFinder(() => [
     ...library.map((r) => ({
       label: r.title,
@@ -365,68 +431,57 @@ function App() {
       label: t,
       type: '検索語',
       action: () => {
-        loadQuery(t)
         go('find')
+        restoreSearch(t)
       },
     })),
   ])
   return (
     <>
+      <Shortcuts
+        title="最近の文献"
+        icon={BookOpen}
+        items={library.slice(0, 4).map((p) => ({ label: p.title, action: () => setEdit(p) }))}
+        more={toLib}
+      />
       {page === 'find' && (
         <>
-          <Heading title="文献を探す" note="著者名、タイトル、キーワード、DOIから関連文献を探します。">
+          <Heading title="文献を探す" note="著者名、タイトル、キーワード、DOIで検索できます。">
             {input}
             {manual}
           </Heading>
           {draftInput(true)}
           <div className="stack">
-            <form onSubmit={search} className="radar-cover stack">
-              <label className="search-label" htmlFor="terms">
-                <Radar size={19} />
-                Crossrefで検索
-              </label>
-              <div className="row">
-                <div className="search">
-                  <Search size={19} />
-                  <input
-                    id="terms"
-                    type="search"
-                    required
-                    placeholder="例　programming feedback"
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    maxLength={300}
-                  />
-                </div>
+            <form onSubmit={search} className="radar-cover" role="search" aria-label="論文検索">
+              <div className="between radar-top">
+                <label className="search-label" htmlFor="terms">
+                  <Radar size={19} />
+                  Crossrefで検索
+                </label>
+                <small>
+                  <Globe2 size={14} />
+                  検索語と条件だけを送信
+                </small>
+              </div>
+              <div className="radar-line search">
+                <Search size={19} />
+                <input
+                  id="terms"
+                  type="search"
+                  required
+                  placeholder="キーワード、著者名、DOIなど"
+                  autoComplete="off"
+                  enterKeyHint="search"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  maxLength={300}
+                />
                 <Btn type="submit" variant="primary large" disabled={!q.trim() || busy}>
                   {busy ? '検索中…' : '検索する'}
                   <ArrowRight size={17} />
                 </Btn>
-                <Btn
-                  icon={Star}
-                  disabled={!q.trim()}
-                  onClick={() => {
-                    const word = q.trim()
-                    set({
-                      ...d,
-                      queries: [word, ...d.queries.filter((v) => v !== word)],
-                      filters: [
-                        {
-                          word,
-                          since,
-                          acm,
-                          recent,
-                        },
-                        ...(d.filters || []).filter((v) => v.word !== word),
-                      ],
-                    })
-                    notify('検索語・出版年・条件を保存しました')
-                  }}
-                >
-                  {d.queries.includes(q.trim()) ? '条件を更新' : '検索条件を保存'}
-                </Btn>
               </div>
-              <div className="between">
+              <div className="between radar-filters">
                 <div className="row">
                   <select aria-label="出版年" value={since} onChange={(e) => setSince(e.target.value)}>
                     <option value="">すべての年</option>
@@ -442,8 +497,15 @@ function App() {
                     ))}
                   </select>
                   <label className="check">
-                    <input type="checkbox" checked={acm} onChange={(e) => setAcm(e.target.checked)} />
-                    ACM（10.1145）
+                    <input
+                      aria-label="ACM（10.1145）"
+                      type="checkbox"
+                      checked={acm}
+                      onChange={(e) => setAcm(e.target.checked)}
+                    />
+                    <span>
+                      ACM<span className="prefix">（10.1145）</span>
+                    </span>
                   </label>
                   <label className="check">
                     <input
@@ -454,11 +516,52 @@ function App() {
                     新しい順
                   </label>
                 </div>
-                <small>検索語・条件のみ外部送信</small>
+                <div className="row radar-options">
+                  {d.queries.length > 0 && (
+                    <select
+                      aria-label="保存した条件を使う"
+                      className="saved-picker"
+                      value=""
+                      onChange={(e) => restoreSearch(e.target.value)}
+                    >
+                      <option value="">保存した条件</option>
+                      {d.queries.map((x) => (
+                        <option key={x} value={x}>
+                          {x}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <Btn
+                    icon={Star}
+                    className="save-filter"
+                    disabled={!q.trim()}
+                    onClick={() => {
+                      const word = q.trim()
+                      set({
+                        ...d,
+                        queries: [word, ...d.queries.filter((v) => v !== word)],
+                        filters: [
+                          {
+                            word,
+                            since,
+                            acm,
+                            recent,
+                          },
+                          ...(d.filters || []).filter((v) => v.word !== word),
+                        ],
+                      })
+                      notify('検索語・出版年・条件を保存しました')
+                    }}
+                  >
+                    {d.queries.includes(q.trim()) ? '条件を更新' : '検索条件を保存'}
+                  </Btn>
+                </div>
               </div>
             </form>
             <div className="cols">
               <Section
+                className="results"
                 title={busy ? '文献を検索中' : list ? '「' + list.text + '」の結果' : '最近の保存文献'}
                 actions={
                   list ? (
@@ -530,6 +633,7 @@ function App() {
                 ) : !list && !library.length ? (
                   <Blank
                     icon={BookOpen}
+                    welcome
                     title="最初の文献を保存しましょう"
                     note="検索するか、お手元のBibTeX・RISファイルを開いてください。"
                   />
@@ -543,16 +647,24 @@ function App() {
                 )}
               </Section>
               <div className="stack">
-                <Section title="保存した検索語">
+                <Section
+                  className="saved-terms"
+                  title={
+                    <span className="row tight">
+                      <History size={18} />
+                      保存した検索語
+                    </span>
+                  }
+                >
                   {d.queries.length ? (
                     <div className="list">
                       {d.queries.map((x) => (
                         <div key={x} className="row nowrap">
                           <button
                             className="link grow wrap"
+                            title="この条件を検索欄にセット"
                             onClick={() => {
-                              loadQuery(x)
-                              document.getElementById('terms').focus()
+                              restoreSearch(x)
                             }}
                           >
                             <Search size={14} />
@@ -593,18 +705,54 @@ function App() {
                     <p className="muted">繰り返し使う検索語を登録できます。</p>
                   )}
                 </Section>
-                <section className="hero stack">
-                  <BookOpen />
-                  <h2>原稿と照らし合わせる</h2>
-                  <p>
-                    {library.length
-                      ? '保存した' + library.length + '件と共通語のある段落を確認できます。'
-                      : '原稿を先に登録すると、検索結果と共通する語をその場で確認できます。'}
-                  </p>
-                  <Btn onClick={() => go('compare')}>
-                    原稿を開く <ArrowRight size={16} />
-                  </Btn>
-                </section>
+                <Section
+                  title={
+                    <span className="row tight">
+                      <BookOpenCheck size={18} />
+                      ライブラリ
+                    </span>
+                  }
+                  className="library-card"
+                  actions={
+                    <Btn variant="ghost small" onClick={toLib}>
+                      全{library.length}件 <ArrowRight size={15} />
+                    </Btn>
+                  }
+                >
+                  <div className="lib-stats">
+                    {statuses.map((st, idx) => (
+                      <button
+                        key={st}
+                        className={'status-' + idx}
+                        aria-label={st + 'の文献を表示'}
+                        onClick={() => {
+                          setNeedle('')
+                          setState(st)
+                          go('papers')
+                        }}
+                      >
+                        <b>{library.filter((x) => x.status === st).length}</b>
+                        <small>
+                          <i />
+                          {st}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="check-draft">
+                    <h3>
+                      <Highlighter size={16} /> 原稿と照らし合わせる
+                    </h3>
+                    <p className="muted">
+                      {d.draft
+                        ? '保存済みの原稿と文献から、共通語のある段落を探せます。'
+                        : '原稿を登録すると、検索結果と共通する語をその場で確認できます。'}
+                    </p>
+                    <Btn icon={BookmarkCheck} variant="soft block" onClick={() => go('compare')}>
+                      原稿を開く <ArrowRight size={15} />
+                    </Btn>
+                  </div>
+                </Section>
                 <small>
                   書誌情報の提供元　<Link href="https://www.crossref.org/">Crossref</Link>
                   。検索は最大20件。収録情報には欠落があり、本文や新規性の判定は含みません。
@@ -654,7 +802,11 @@ function App() {
             {tagset.length > 0 && (
               <div className="paper-cloud">
                 {tagset.slice(0, 24).map((t) => (
-                  <button key={t} onClick={() => setNeedle(needle === t ? '' : t)}>
+                  <button
+                    key={t}
+                    aria-pressed={needle === t}
+                    onClick={() => setNeedle(needle === t ? '' : t)}
+                  >
                     #{t}
                   </button>
                 ))}
@@ -662,13 +814,25 @@ function App() {
             )}
             {visible.length ? (
               <>
-                <div className="list">{visible.slice(0, maxBooks).map((p) => row(p))}</div>
+                <div className="list papers">{visible.slice(0, maxBooks).map((p) => row(p))}</div>
                 {visible.length > maxBooks && (
                   <Btn onClick={() => setMaxBooks(maxBooks + 40)}>
                     さらに表示（残り{visible.length - maxBooks}件）
                   </Btn>
                 )}
               </>
+            ) : library.length ? (
+              <Blank title="条件に合う文献がありません">
+                <Btn
+                  icon={Undo2}
+                  onClick={() => {
+                    setState('')
+                    setNeedle('')
+                  }}
+                >
+                  条件をリセット
+                </Btn>
+              </Blank>
             ) : (
               <Blank title="文献がありません">
                 <Btn onClick={() => go('find')}>文献検索へ</Btn>
@@ -820,81 +984,205 @@ function App() {
       {page === 'ideas' && (
         <>
           <Heading title="テーマ探索" note="2つのタグを選び、交点にある文献と次の検索語を探します。" />
-          <div className="cols">
-            <Section title="組み合わせるタグ" className="stack">
-              {tagset.length ? (
+          {!topics.sorted.length ? (
+            <Section>
+              <Blank
+                icon={Network}
+                title="文献にタグを追加してください"
+                note="文献を開き、テーマや手法をタグとして保存できます。"
+              >
                 <div className="row">
-                  {tagset.map((t) => (
+                  {!!library.length && (
+                    <Btn icon={BookMarked} variant="primary" onClick={() => go('papers')}>
+                      ライブラリへ
+                    </Btn>
+                  )}
+                  {manual}
+                </div>
+              </Blank>
+            </Section>
+          ) : (
+            <div className="cols">
+              <Section
+                title="組み合わせるタグ"
+                className="stack"
+                actions={
+                  liveTags.length > 0 && (
+                    <Btn variant="ghost small" onClick={() => chooseTags([])} icon={X}>
+                      選択解除
+                    </Btn>
+                  )
+                }
+              >
+                {(topics.sorted.length > 24 || tagQuery) && (
+                  <SearchBox
+                    value={tagQuery}
+                    set={(v) => {
+                      setTagQuery(v)
+                      setTagLimit(24)
+                    }}
+                    placeholder="タグを検索"
+                  />
+                )}
+                <div className="row idea-tags">
+                  {availableTags.slice(0, tagLimit).map((t) => (
                     <Btn
                       key={t}
                       aria-pressed={liveTags.includes(t)}
                       onClick={() =>
-                        setTags(
+                        chooseTags(
                           liveTags.includes(t)
                             ? liveTags.filter((x) => x !== t)
                             : [...liveTags.slice(-1), t],
                         )
                       }
                     >
-                      {t} ・ {library.filter((p) => p.tags.includes(t)).length}
+                      <span>{t}</span> <small>{topics.topics.get(t)}</small>
                     </Btn>
                   ))}
+                  {availableTags.length === 0 && (
+                    <Btn onClick={() => setTagQuery('')}>タグ検索を解除</Btn>
+                  )}
+                  {availableTags.length > tagLimit && (
+                    <Btn variant="ghost" onClick={() => setTagLimit(tagLimit + 24)}>
+                      さらに表示
+                    </Btn>
+                  )}
                 </div>
-              ) : (
-                <Blank title="文献にタグを追加してください">{manual}</Blank>
-              )}
-              {liveTags.length === 2 ? (
-                <>
-                  <div className="reading">
-                    <small>問いのたたき台</small>
-                    <h2>
-                      {liveTags[0]}の場面で、{liveTags[1]}を取り入れると何が変わるか？
-                    </h2>
+                <div className="idea-pick" tabIndex={-1} role="region" aria-label="選択したタグ">
+                  <div className="idea-combo">
+                    <span>{liveTags[0] || '1つ目のタグ'}</span>
+                    <button
+                      aria-label="タグの順序を入れ替える"
+                      title="タグの順序を入れ替える"
+                      onClick={() => chooseTags([liveTags[1], liveTags[0]])}
+                      disabled={liveTags.length < 2}
+                    >
+                      {liveTags.length < 2 ? '×' : <ArrowLeftRight size={19} />}
+                    </button>
+                    <span>{liveTags[1] || '2つ目のタグ'}</span>
                   </div>
-                  <Btn
-                    variant="primary"
-                    onClick={() => {
-                      setQ(liveTags.join(' '))
-                      setList(null)
-                      go('find')
-                    }}
-                  >
-                    この組み合わせで検索画面へ
-                  </Btn>
-                  <h3>両方のタグが付いた文献</h3>
-                  {library
-                    .filter((p) => liveTags.every((t) => p.tags.includes(t)))
-                    .map((p) => (
-                      <button className="item" key={p.id} onClick={() => setEdit(p)}>
+                  {liveTags.length === 2 ? (
+                    <div className="stack compact">
+                      <div aria-live="polite">
+                        <small>問いのたたき台</small>
+                        <h2>
+                          {liveTags[0]}の場面で、{liveTags[1]}を取り入れると何が変わるか？
+                        </h2>
+                      </div>
+                      <Btn
+                        variant="primary"
+                        icon={Search}
+                        onClick={() => {
+                          setQ(liveTags.join(' '))
+                          setList(null)
+                          go('find')
+                        }}
+                      >
+                        この組み合わせで検索画面へ
+                      </Btn>
+                    </div>
+                  ) : (
+                    <p className="muted">
+                      {topics.sorted.length === 1
+                        ? '別のタグを文献に追加すると、組み合わせを検討できます。'
+                        : 'あと' + (2 - liveTags.length) + 'つ選択してください。'}
+                    </p>
+                  )}
+                </div>
+                {liveTags.length === 2 && (
+                  <>
+                    <div className="row">
+                      <h3>両方のタグが付いた文献</h3>
+                      <Tag>{common.length}件</Tag>
+                    </div>
+                    {!common.length && (
+                      <p className="muted">
+                        手元のライブラリにはありません。未研究であることを意味しません。
+                      </p>
+                    )}
+                    {common.slice(0, relatedLimit).map((p) => (
+                      <button key={p.id} className="paper-title" onClick={() => setEdit(p)}>
                         {p.title}
                       </button>
                     ))}
-                  {!library.some((p) => liveTags.every((t) => p.tags.includes(t))) && (
-                    <p className="muted">
-                      手元のライブラリにはありません。未研究であることを意味しません。
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="muted">あと{2 - liveTags.length}つ選択してください。</p>
-              )}
-            </Section>
-            <Section title="各テーマの関連文献">
-              <div className="list">
-                {library
-                  .filter((p) => liveTags.some((t) => p.tags.includes(t)))
-                  .map((p) => (
-                    <div key={p.id}>
-                      <button className="paper-title" onClick={() => setEdit(p)}>
-                        {p.title}
-                      </button>
-                      <small>{p.tags.join(' ・ ')}</small>
+                    {common.length > relatedLimit && (
+                      <Btn onClick={() => setRelatedLimit(relatedLimit + 15)}>さらに表示</Btn>
+                    )}
+                  </>
+                )}
+              </Section>
+              <div className="stack">
+                {topics.suggestions.length > 0 && (
+                  <Section title="一緒に使われたタグ" className="stack compact">
+                    <small>
+                      保存した文献で両方が付いた件数です。
+                      {topics.sorted.length > 32 ? 'よく使う32タグから抽出。' : ''}
+                    </small>
+                    <div className="idea-suggestions">
+                      {topics.suggestions.map(({ tags: pair, count }) => (
+                        <button
+                          key={JSON.stringify(pair)}
+                          aria-pressed={liveTags.length === 2 && pair.every((t) => liveTags.includes(t))}
+                          onClick={() => {
+                            chooseTags(pair)
+                            requestAnimationFrame(() => {
+                              const box = document.querySelector('.idea-pick')
+                              box?.focus({ preventScroll: true })
+                              if (
+                                box &&
+                                (box.getBoundingClientRect().top < 80 ||
+                                  box.getBoundingClientRect().bottom > innerHeight - 96)
+                              )
+                                box.scrollIntoView({ block: 'center' })
+                            })
+                          }}
+                        >
+                          <span className="overlap-icon" aria-hidden="true" />
+                          <span>
+                            {pair[0]} × {pair[1]}
+                          </span>
+                          <small>{count}件</small>
+                          <ArrowRight size={15} />
+                        </button>
+                      ))}
                     </div>
-                  ))}
-                {!liveTags.length && <p className="muted">タグを選ぶと表示されます。</p>}
+                  </Section>
+                )}
+                {liveTags.length > 0 && (
+                  <Section
+                    title="各テーマの関連文献"
+                    actions={<Tag tone="gray">{related.length}件</Tag>}
+                  >
+                    <div className="list">
+                      {related.slice(0, relatedLimit).map((p) => (
+                        <div key={p.id}>
+                          <button className="paper-title" onClick={() => setEdit(p)}>
+                            {p.title}
+                          </button>
+                          <small>{p.tags.join(' ・ ')}</small>
+                        </div>
+                      ))}
+                      {related.length > relatedLimit && (
+                        <Btn onClick={() => setRelatedLimit(relatedLimit + 15)}>さらに表示</Btn>
+                      )}
+                    </div>
+                  </Section>
+                )}
+                {topics.suggestions.length === 0 && liveTags.length === 0 && (
+                  <Section>
+                    <Blank
+                      title="一緒に使われたタグがありません"
+                      icon={Network}
+                      note="1件の文献に複数のタグを付けると、ここに候補が並びます。"
+                    >
+                      <Btn onClick={() => go('papers')}>ライブラリへ</Btn>
+                    </Blank>
+                  </Section>
+                )}
               </div>
-            </Section>
-          </div>
+            </div>
+          )}
         </>
       )}
       {imports && (

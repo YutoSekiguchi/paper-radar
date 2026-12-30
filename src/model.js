@@ -375,3 +375,37 @@ export function report(ranking) {
       ),
   ].join('\n\n')
 }
+
+// Treat aliases as a single tag within each paper. Only the suggestions are
+// bounded to popular tags. A manual selection always uses the entire library.
+export function topicIndex(papers) {
+  const topics = new Map(),
+    names = new Map(),
+    groups = new Map()
+  for (const paper of papers) {
+    const row = new Set()
+    for (const tag of paper.tags) {
+      const name = tag.trim()
+      if (!name) continue
+      const key = normalized(name)
+      if (!names.has(key)) names.set(key, name)
+      row.add(names.get(key))
+    }
+    groups.set(paper, row)
+    for (const name of row) topics.set(name, (topics.get(name) || 0) + 1)
+  }
+  const sorted = [...topics.keys()].sort((a, b) => topics.get(b) - topics.get(a))
+  const popular = new Map(sorted.slice(0, 32).map((t, i) => [t, i]))
+  const pairs = new Map()
+  for (const row of groups.values()) {
+    const set = [...row].filter((t) => popular.has(t)).sort((a, b) => popular.get(a) - popular.get(b))
+    for (let i = 0; i < set.length; i++)
+      for (let j = i + 1; j < set.length; j++) {
+        const key = popular.get(set[i]) * 32 + popular.get(set[j])
+        if (!pairs.has(key)) pairs.set(key, { tags: [set[i], set[j]], count: 0 })
+        pairs.get(key).count++
+      }
+  }
+  const suggestions = [...pairs.values()].sort((a, b) => b.count - a.count).slice(0, 6)
+  return { topics, sorted, groups, suggestions }
+}
