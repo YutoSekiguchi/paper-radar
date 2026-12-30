@@ -617,3 +617,13 @@
   word-break: break-word;
   white-space: normal;
 }
+
+.status-4 {
+  --status: var(--accent);
+}
+.lib-stats:has(.status-4) {
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+}
+.lib-stats:has(.status-4) button {
+  min-width: 0;
+}

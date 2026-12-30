@@ -314,6 +314,19 @@ function App() {
             </details>
           )}
           {p.note && <p className="reading pre">{p.note}</p>}
+          {p.sourceRecord &&
+            typeof p.sourceRecord === 'string' &&
+            Number.isSafeInteger(p.sourcePage) &&
+            document.querySelector('meta[name="research-session"]') && (
+              <a
+                className="link"
+                href={'/#material=' + encodeURIComponent(p.sourceRecord) + '&page=' + p.sourcePage}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                引用元のスライドを開く <ArrowRight size={14} />
+              </a>
+            )}
           <div className="between ref-actions">
             <div className="row tight">
               {reading(p) && <Link href={reading(p)}>原文へ</Link>}

@@ -26,7 +26,7 @@ export const validate = (d) =>
           typeof f.recent === 'boolean' &&
           (!f.since || /^\d{4}$/.test(f.since)),
       )))
-export const statuses = ['未読', '読む予定', '既読', '引用候補']
+export const statuses = ['未読', '読む予定', '既読', '引用候補', '資料内引用']
 export function cleanDOI(s = '') {
   return s
     .trim()
