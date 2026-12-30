@@ -137,6 +137,9 @@ function App() {
   useEffect(() => setMaxHits(25), [bil, d.draft])
   const library = d.papers,
     tagset = Array.from(new Set(library.flatMap((p) => p.tags)))
+  const recordedStatuses = statuses
+    .map((name, idx) => ({ name, idx, count: library.filter((x) => x.status === name).length }))
+    .filter((x) => x.count)
   const visible = library.filter(
     (p) =>
       (!state || p.status === state) &&
@@ -732,26 +735,29 @@ function App() {
                     </Btn>
                   }
                 >
-                  <div className="lib-stats">
-                    {statuses.map((st, idx) => (
-                      <button
-                        key={st}
-                        className={'status-' + idx}
-                        aria-label={st + 'の文献を表示'}
-                        onClick={() => {
-                          setNeedle('')
-                          setState(st)
-                          go('papers')
-                        }}
-                      >
-                        <b>{library.filter((x) => x.status === st).length}</b>
-                        <small>
-                          <i />
-                          {st}
-                        </small>
-                      </button>
-                    ))}
-                  </div>
+                  {recordedStatuses.length > 0 && (
+                    <div className="lib-stats">
+                      {recordedStatuses.map(({ name: st, idx, count }) => (
+                        <button
+                          key={st}
+                          className={'status-' + idx}
+                          aria-label={st + 'の文献を表示'}
+                          title={st + ' ' + count + '件'}
+                          onClick={() => {
+                            setNeedle('')
+                            setState(st)
+                            go('papers')
+                          }}
+                        >
+                          <b>{count}</b>
+                          <small>
+                            <i />
+                            {st}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="check-draft">
                     <h3>
                       <Highlighter size={16} /> 原稿と照らし合わせる
